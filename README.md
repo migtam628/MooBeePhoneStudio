@@ -1,4 +1,4 @@
-# MooBeePhoneStudio 0.9.0
+# MooBeePhoneStudio 0.10.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.
 
@@ -96,3 +96,9 @@ Windows driver inspection now displays the SHA-256 fingerprint of a valid signer
 Windows ACL persistence is an experimental lab-only path (`windows_acl_lab=True` with an explicit temporary directory), not enabled for normal application or CLI use. The guard requires a local fixed NTFS drive, existing non-reparse ancestry, an owner-only protected directory ACL, expected SQLite files and validated file ACLs/link counts before opening the DB. It rejects inherited or unexpected permissions instead of changing an existing directory. It is not protection against administrators, the same account, or concurrent hostile changes to the directory ancestry; the caller must supply a trusted private parent. Native Windows fixtures exercise reopen/persistence and rejection of inherited permissions and unexpected files. Normal Windows case/history storage stays session-only until native ACL tests and review are complete. Do not use live records in the lab.
 
 Local regression: `xvfb-run -a python3 -m unittest discover -v` (69 discovered, 65 passed, 4 Windows-only skipped), `node --test native/src/*.test.mjs` (7 passed), `python3 -m compileall -q .`; USB engine byte-identical. Native Rust compilation for this new head requires CI; no local Rust toolchain. No hardware test on Windows/Linux, no device modification, anti-theft circumvention, automated driver installation, installer or release.
+
+## Sprint 010 / v0.10.0
+
+Baseline run 47615170876 passed native Tauri compilation and Cargo tests on Windows, Linux and macOS 15. macOS Python passed, including IOKit registration. Windows ACL lab persistence failed before opening SQLite; the original PowerShell error was hidden. The lab now uses encoded PowerShell input and emits only allowlisted failure stages. No ACL checks were relaxed; normal Windows storage remains session-only. Exact underlying rejection and Windows persistence remain unverified.
+
+Run `python3 probe_usb_events.py --authorized` on macOS and follow the two prompts, keeping other USB devices unchanged. It waits only for IOKit notifications, without inventory polling or device modifications. Events are not independently tied to a specific device. The native report viewer validates and displays coarse monitoring counters without retaining payloads; no device scanning or installation is added. Use independently trusted OEM certificate references, not the package itself. No account verification bypass, release or installer.

@@ -7,5 +7,11 @@ export function review(raw) {
   for(const key of ['usb','adb']) {
     if(!statuses.includes(r[key+'_status']) || !Array.isArray(r[key]) || r[key].some(x=>!x || typeof x!=='object' || Array.isArray(x)) || (r[key+'_status']!=='ok' && r[key].length)) throw Error('schema');
   }
-  return {usbCount:r.usb.length, adbCount:r.adb.length, usbStatus:r.usb_status, adbStatus:r.adb_status, states:[...new Set(r.adb.map(x=>x.state).filter(x=>states.includes(x)))]};
+  let monitoring;
+  if (Object.hasOwn(r,'monitoring')) {
+    const m=r.monitoring;
+    if (!m || typeof m!=='object' || Array.isArray(m) || typeof m.native_available!=='boolean' || ![m.event_batches,m.poll_requests].every(n=>Number.isSafeInteger(n)&&n>=0)) throw Error('monitoring');
+    monitoring={nativeAvailable:m.native_available,eventBatches:m.event_batches,pollRequests:m.poll_requests};
+  }
+  return {usbCount:r.usb.length, adbCount:r.adb.length, usbStatus:r.usb_status, adbStatus:r.adb_status, states:[...new Set(r.adb.map(x=>x.state).filter(x=>states.includes(x)))],...(monitoring?{monitoring}:{})};
 }
