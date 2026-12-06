@@ -6,9 +6,11 @@ test('Windows OEM driver links, macOS no Windows driver',()=>{
   assert.ok(!driverResources('macos').some(x=>x.key==='samsungDriver'));
 });
 test('official HTTPS only',()=>{
-  const domains=['accounts.google.com','support.google.com','developer.android.com','developer.samsung.com','www.samsung.com'];
+  const domains=['accounts.google.com','support.google.com','developer.android.com','developer.samsung.com','www.samsung.com','en-us.support.motorola.com','www.mi.com','www.oneplus.com'];
   for(const x of resources){const u=new URL(x.url);assert.equal(u.protocol,'https:');assert.ok(domains.includes(u.hostname));}
-  assert.equal(recoveryResources().length,3);
+  assert.equal(recoveryResources().length,8);
+  assert.ok(!recoveryResources().some(x=>x.key==='samsungDriver'));
+  assert.ok(recoveryResources().some(x=>x.key==='enterprise'));
 });
 test('validate fixed host facts',()=>{
   assert.deepEqual(hostFacts(['macos','aarch64']),{os:'macos',arch:'aarch64'});

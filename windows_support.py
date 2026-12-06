@@ -74,13 +74,19 @@ def inspect_signature(path):
         raise ValueError('Select a local EXE, MSI or CAT package')
     exe = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
     script = "$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath $env:MPS_SIGNATURE_FILE; [pscustomobject]@{status=$s.Status.ToString(); signer=$s.SignerCertificate.Subject} | ConvertTo-Json -Compress"
-    result = subprocess.run([str(exe), '-NoProfile', '-NonInteractive', '-Command', script],
-                            env={**os.environ, 'MPS_SIGNATURE_FILE': str(p)},
-                            capture_output=True, timeout=30, check=True, text=True)
-    data = json.loads(result.stdout)
+    try:
+        result = subprocess.run([str(exe), '-NoProfile', '-NonInteractive', '-Command', script],
+                                env={**os.environ, 'MPS_SIGNATURE_FILE': str(p)},
+                                capture_output=True, timeout=30, check=True, text=True)
+        data = json.loads(result.stdout)
+        if not isinstance(data, dict):
+            raise ValueError('Invalid signature result')
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {'status': 'Unverified', 'signer': None,
+                'oem_identity_verified': False, 'installed': False}
     status = data.get('status')
     if status not in ('Valid','UnknownError','NotSigned','HashMismatch','NotTrusted','NotSupportedFileFormat','Incompatible'):
-        raise ValueError('Unknown signature status')
-    signer = data.get('signer')
+        status = 'Unverified'
+    signer = data.get('signer') if status != 'Unverified' else None
     return {'status': status, 'signer': signer[:512] if isinstance(signer, str) else None,
             'oem_identity_verified': False, 'installed': False}
