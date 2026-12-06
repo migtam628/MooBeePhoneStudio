@@ -75,3 +75,14 @@ class GuiTests(unittest.TestCase):
         a.auth.set(False)
         self.assertIsNone(a.frp_panel.data())
         self.assertFalse(any(v.get() for v in a.frp_panel.checks.values()))
+
+    def test_frp_session_language_and_revocation(self):
+        a=self.app;a.set_observation(1);p=a.frp_panel;p.route.current(1);p.session_action('start')
+        self.assertEqual(a.recovery_sessions.active(True)['route'],'service')
+        a.lang.set('es');a.render();p=a.frp_panel
+        self.assertEqual(p.route.current(),1);self.assertIn('Activa',p.session_status.cget('text'))
+        a.result['adb'][0]['state']='device';a.set_observation(2)
+        for v in p.checks.values():v.set(True)
+        with patch('frp_panel.messagebox.showwarning') as warn:p.session_action('finish');warn.assert_called_once()
+        a.scan_epoch+=1;p.session_action('finish');self.assertEqual(a.recovery_sessions.export(True)['sessions'][0]['status'],'completed')
+        a.auth.set(False);self.assertEqual(a.recovery_sessions.export(True)['sessions'],[])

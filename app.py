@@ -9,7 +9,8 @@ import sys
 from windows_support import WindowsHotplug, inspect_signature
 import os
 from frp_panel import FrpPanel
-APP_VERSION = "0.14.0"
+from recovery_session import RecoverySessions
+APP_VERSION = "0.15.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
@@ -42,14 +43,14 @@ class App(tk.Tk):
         super().__init__(); self.title('MooBeePhoneStudio '+APP_VERSION); self.geometry('1100x800'); self.minsize(800,650)
         self.lang=tk.StringVar(value='en'); self.model=tk.StringVar(value='Samsung Galaxy A13'); self.auth=tk.BooleanVar(value=False); self.observed=0; self.result=None; self.busy=False; self.failed=False
         self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=WindowsHotplug() if os.name == 'nt' else MacHotplug() if sys.platform == 'darwin' else LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0; self.usb_event_batches=0; self.poll_requests=0
-        self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
+        self.scan_epoch=0; self.recovery_sessions=RecoverySessions(); self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
     def auth_changed(self, *_):
         self.auth_epoch += 1
         if not self.auth.get():
             self.auto.set(False); self.pending_usb=False; self.result=None; self.failed=False; self.usb_event_batches=0; self.poll_requests=0
             for tree in (self.usb,self.adb,self.unified,self.case_tree): tree.delete(*tree.get_children())
             self.hist.delete(*self.hist.get_children())
-            self.frp_panel.clear()
+            self.recovery_sessions.clear(); self.frp_panel.clear()
             self.refresh()
     def close_app(self):
         self.hotplug.close(); self.history.close(); self.cases.close(); self.destroy()
@@ -184,6 +185,7 @@ class App(tk.Tk):
             try: self.result=q.get_nowait()
             except queue.Empty: self.after(100,poll); return
             if not self.auth.get() or epoch!=self.auth_epoch: self.result=None
+            if self.result is not None: self.scan_epoch += 1
             self.busy=False; self.failed=self.result is None and self.auth.get() and epoch==self.auth_epoch; self.btn.config(state='normal'); self.refresh()
         threading.Thread(target=work,daemon=True).start(); self.after(100,poll)
     def load_history(self):

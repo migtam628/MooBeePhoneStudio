@@ -1,4 +1,4 @@
-# MooBeePhoneStudio 0.14.0
+# MooBeePhoneStudio 0.15.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.
 
@@ -145,3 +145,16 @@ Offline assessment: `python3 frp.py diagnostic.json --authorized --reference-mod
 Official sources: https://support.google.com/android/answer/9459346 ; https://www.samsung.com/us/support/answer/ANS10003349/ ; https://support.google.com/work/android/answer/14549362 .
 
 Local validation: 91 Python tests discovered, 86 passed and 5 Windows-only skipped under Xvfb; 17 unchanged JavaScript tests passed. The supplied SM-A135U report was replayed successfully, with Google verification observed, firmware compatibility not verified, and FRP not removed. No new physical recovery was performed. Existing Tauri app remains v0.13.0. Baseline CI 47622112530 passed all three native jobs but Windows Python failed the hot-journal owner check; persistent storage remains lab-only.
+
+## Sprint 015 — FRP Recovery Phase 2 (0.15.0)
+
+Both the Python GUI and native React/Tauri interface now offer a dedicated Samsung SM-A135U owner-authorized recovery workflow. The Tauri workflow imports Python diagnostic JSON locally; it does not invoke Python, launch ADB, or read phone security controls. The existing Rust count-only USB diagnostic remains available. Native recovery resources are fixed official URLs for opening in the user's normal browser; no new IPC permissions.
+
+1. Attest current owner authorization. Connect the SM-A135U and scan in Python, selecting Google verification only when actually observed. In Tauri, import that diagnostic report. Select the official Google account, Samsung service, or enterprise administrator route. A matching single ADB model record is required to start a session; an optional valid OEM model reference is compared by exact normalized equality, not firmware compatibility.
+2. Start a recovery session. The route is locked until cancellation or completion. Use the official route outside the app. Do not provide account credentials to this app, reset solely to test FRP, or attempt to enable debugging through a locked screen.
+3. After the owner/administrator completes recovery, make a new authorized scan (or import its report in Tauri). Confirm the same physical device, official recovery, normal setup and home-screen access. Completion requires an authorized `device` ADB record for SM-A135U, normal-setup observation and every attestation. A new local scan/import revision is required, but this is not cryptographic freshness or physical identity proof. Sideload cannot complete the session.
+4. Export coarse session JSON explicitly if needed. Python offers a file dialog; Tauri displays copyable JSON. Up to 20 sessions stay in memory per app instance, cleared on authorization revocation or exit; there is no persistent FRP database or automatic transfer between apps. Exported files remain outside the app's control. No account credentials or device serial numbers are retained in session records. Completed means technician-reported successful setup, not an independently verified FRP security state.
+
+Firmware metadata checks report only unavailable / format valid / invalid format for Android release, build, calendar-valid patch date, and baseband from a single authorized ADB record for the target. These are syntactic checks only, not authenticity, signed package compatibility, or carrier/bootloader compatibility verification. Firmware fields stay unavailable in sideload.
+
+Validation: exact baseline local Git tree 53c7557ca81b3589414a8efb5cc1138838519830; original engine.py SHA-256 a436cf956fbb8632da48ca46ff86121bf12deaa37179590edaee826bb1644670 unchanged. Linux virtual-display suite: 100 discovered, 95 passed, 5 Windows-only skipped; Node suite: 22 passed; Python compileall and JSX syntax checks passed. Physical v0.12.0 Samsung diagnostic report replayed: SM-A135U, sideload, observed Google verification, one event batch and one poll, firmware metadata unavailable, Samsung service session active/pending. No new physical recovery or native platform build performed locally. Previous CI run 47624499866 had macOS/Linux Python successes and Windows hot-journal ownership failure; Windows persistence remains lab-only. Native v0.15.0 compilation/GUI acceptance requires CI or an equipped host.

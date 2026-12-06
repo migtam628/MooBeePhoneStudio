@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {inspectFrp,assessFrp,transition,exportSessions,CHECKS} from './frpSession.mjs';
+const report=()=>({authorization_attested:true,frp_removed:false,device_modified:false,frp_status:'not_determined',usb_status:'ok',adb_status:'ok',usb:[{descriptor_vendor:'Samsung',vid:'18d1',pid:'d001'}],adb:[{state:'sideload',model:'SM_A135U',serial:'PRIVATE'}],technician_observation:'google_verification'});
+const inspect=r=>inspectFrp(JSON.stringify(r),true);
+const before=()=>inspect(report());
+const after=()=>{const r=report();r.technician_observation='normal_setup_or_unlocked';Object.assign(r.adb[0],{state:'device',android:'13',build:'A135USAMPLE',patch:'2024-02-29',baseband:'A135USAMPLE'});return inspect(r)};
+const checks=Object.fromEntries(CHECKS.map(k=>[k,true]));
+const start=()=>transition([],'start',true,before(),'service','SM-A135U',{},1);
+test('session lifecycle and sanitized export',()=>{const rows=transition(start(),'finish',true,after(),'service','SM-A135U',checks,2);const e=exportSessions(rows,true);assert.equal(e.sessions[0].status,'completed');assert.equal(e.frp_removed,false);assert.equal(e.frp_status,'not_determined');assert.ok(!JSON.stringify(e).includes('PRIVATE'));assert.ok(!('baseline_epoch' in e.sessions[0]));});
+test('fresh evidence and correct route required',()=>{for(const [route,ref,c,epoch] of [['service','SM-A135U',checks,1],['enterprise','SM-A135U',checks,2],['service','SM-A135F',checks,2],['service','SM-A135U',{},2]])assert.throws(()=>transition(start(),'finish',true,after(),route,ref,c,epoch));assert.throws(()=>transition(start(),'finish',true,before(),'service','SM-A135U',checks,2));});
+test('authorization, ambiguity and invalid reference',()=>{const r=report();assert.throws(()=>inspectFrp(JSON.stringify(r),false));assert.throws(()=>exportSessions(start(),false));for(const ref of ['SM-A135F','garbage'])assert.throws(()=>transition([],'start',true,before(),'service',ref));r.adb.push(r.adb[0]);assert.throws(()=>transition([],'start',true,inspect(r),'service'));});
+test('format-only metadata validation',()=>{assert.deepEqual(Object.values(before().metadata),Array(4).fill('unavailable'));assert.deepEqual(Object.values(after().metadata),Array(4).fill('format_valid'));const r=report();Object.assign(r.adb[0],{state:'device',android:'13 x',patch:'2023-02-29',baseband:'secret@example.invalid',build:'x'.repeat(129)});assert.deepEqual(Object.values(inspect(r).metadata),Array(4).fill('invalid_format'));assert.equal(assessFrp(after(),true,'SM-A135U','service',checks).firmware_compatibility,'not_verified');});
+test('bounded history and cancellation',()=>{let rows=[];for(let i=0;i<23;i++){rows=transition(rows,'start',true,before(),'service');rows=transition(rows,'cancel',true,null,'service');}assert.equal(rows.length,20);assert.equal(rows.at(-1).id,23);assert.equal(rows.at(-1).status,'cancelled');});
