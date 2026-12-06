@@ -12,8 +12,12 @@ async fn usb_count(authorized: bool) -> Result<u32, &'static str> {
     if !authorized {
         return Err("authorization_required");
     }
-    let devices = nusb::list_devices().await.map_err(|_| "unavailable")?;
-    u32::try_from(devices.count()).map_err(|_| "unavailable")
+    // Windows enumeration requires a blocking syscall. Keep it off the async executor.
+    tauri::async_runtime::spawn_blocking(|| {
+        use nusb::MaybeFuture;
+        let devices = nusb::list_devices().wait().map_err(|_| "unavailable")?;
+        u32::try_from(devices.count()).map_err(|_| "unavailable")
+    }).await.map_err(|_| "unavailable")?
 }
 
 fn main() {

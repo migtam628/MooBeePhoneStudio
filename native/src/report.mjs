@@ -36,3 +36,15 @@ export function reviewPackage(raw) {
   if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).sort().join(',')!=='bytes,installed,oem_identity_verified,reference_match,sha256'||typeof p.sha256!=='string'||!/^[0-9a-f]{64}$/.test(p.sha256)||!Number.isSafeInteger(p.bytes)||p.bytes<0||p.bytes>8*1024**3||typeof p.reference_match!=='boolean'||p.installed!==false||p.oem_identity_verified!==false) throw Error('package');
   return {sha256:p.sha256,bytes:p.bytes,referenceMatch:p.reference_match};
 }
+
+// Imported Authenticode evidence is not a fresh signature inspection.
+export function reviewSignature(raw, expected) {
+  if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576) throw Error('size');
+  if(typeof expected!=='string'||!/^[a-fA-F0-9]{64}$/.test(expected.trim())) throw Error('reference');
+  const p=JSON.parse(raw);
+  if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).sort().join(',')!=='certificate_sha256,installed,oem_identity_verified,reference_match,signer,status'||p.installed!==false||p.oem_identity_verified!==false) throw Error('signature');
+  const statuses=['Valid','UnknownError','NotSigned','HashMismatch','NotTrusted','NotSupportedFileFormat','Incompatible','Unverified'];
+  if(!statuses.includes(p.status)||!(p.signer===null||typeof p.signer==='string'&&p.signer.length<=512)||!(p.reference_match===null||typeof p.reference_match==='boolean')) throw Error('signature');
+  if(!(p.certificate_sha256===null||typeof p.certificate_sha256==='string'&&/^[a-f0-9]{64}$/.test(p.certificate_sha256)&&p.status==='Valid')) throw Error('signature');
+  return {status:p.status,referenceMatch:p.status==='Valid'&&p.certificate_sha256===expected.trim().toLowerCase()};
+}
