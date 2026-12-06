@@ -73,6 +73,23 @@ foreach ($entry in $dir.GetFileSystemInfos()) {
   if ($entry -isnot [IO.FileInfo] -or $entry.Name -notin @('history.sqlite3','history.sqlite3-journal','history.sqlite3-wal','history.sqlite3-shm')) { throw 'Unexpected entry' }
   CheckAcl $entry $false
 }
+# Create only a missing database, with explicit owner and ACL at creation time.
+# Never repair or replace an existing database or journal.
+if ($env:MPS_CREATE_DATABASE -eq '1') {
+  $db = [IO.FileInfo]::new([IO.Path]::Combine($path,'history.sqlite3'))
+  if (-not $db.Exists) {
+    $script:stage = 'create_file_acl'
+    $fsacl = [Security.AccessControl.FileSecurity]::new()
+    $fsacl.SetOwner($sid)
+    $fsacl.SetAccessRuleProtection($true,$false)
+    $fsacl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,$full,$allow))
+    $script:stage = 'create_file'
+    $stream = [IO.FileStream]::new($db.FullName,[IO.FileMode]::CreateNew,$full,[IO.FileShare]::None,4096,[IO.FileOptions]::None,$fsacl)
+    $stream.Dispose()
+    $db.Refresh()
+    CheckAcl $db $false
+  }
+}
 'MPS_PRIVATE_OK'
 } catch {
   Write-Output ('MPS_PRIVATE_FAIL:' + $script:stage)
@@ -82,7 +99,7 @@ foreach ($entry in $dir.GetFileSystemInfos()) {
 
 
 STAGES = frozenset(('drive','identity','ancestry','create_acl','create_directory',
-                    'reparse','read_acl','acl_policy','entries')) | frozenset(
+                    'reparse','read_acl','acl_policy','entries','create_file_acl','create_file')) | frozenset(
     kind + '_' + check for kind in ('dir','file')
     for check in ('owner','protection','rule_count','principal','access_type','rights','propagation','inheritance'))
 
@@ -94,7 +111,7 @@ def failure_stage(output):
     return match.group(1) if match and match.group(1) in STAGES else 'subprocess'
 
 
-def prepare_private_directory(directory):
+def prepare_private_directory(directory, *, create_database=False):
     if os.name != 'nt':
         raise OSError('Windows ACL verification requires Windows')
     directory = Path(directory).absolute()
@@ -104,7 +121,8 @@ def prepare_private_directory(directory):
         exe = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
         result = subprocess.run([str(exe), '-NoProfile', '-NonInteractive', '-EncodedCommand',
                                  base64.b64encode(SCRIPT.encode('utf-16-le')).decode('ascii')],
-                                env={**os.environ, 'MPS_PRIVATE_DIRECTORY': str(directory)},
+                                env={**os.environ, 'MPS_PRIVATE_DIRECTORY': str(directory),
+                                     'MPS_CREATE_DATABASE': '1' if create_database else '0'},
                                 capture_output=True, text=True, timeout=20, check=True)
         if result.stdout.strip() != 'MPS_PRIVATE_OK':
             raise PermissionError('Private ACL not verified')

@@ -23,3 +23,10 @@ test('reject identity, polling, extra private fields and malformed probes',()=>{
  for(const x of [{...probe,device_identity_verified:true},{...probe,inventory_polling:true},{...probe,serial:'private'},{...probe,reconnect_event:'true'},null,[]]) assert.throws(()=>reviewEventProbe(JSON.stringify(x)));
 });
 test('failed registration is not event proof',()=>assert.deepEqual(reviewEventProbe('{"registration":false}'),{registration:false,disconnectEvent:false,reconnectEvent:false,deviceIdentityVerified:false}));
+
+import {reviewPackage} from './report.mjs';
+const pkg={sha256:'a'.repeat(64),bytes:17,reference_match:true,installed:false,oem_identity_verified:false};
+test('package report exposes only digest evidence',()=>assert.deepEqual(reviewPackage(JSON.stringify(pkg)),{sha256:pkg.sha256,bytes:17,referenceMatch:true}));
+test('reject package trust claims, private fields and malformed digests',()=>{
+ for(const x of [{...pkg,installed:true},{...pkg,oem_identity_verified:true},{...pkg,path:'private'},{...pkg,sha256:'bad'},{...pkg,bytes:-1},{...pkg,reference_match:'true'}]) assert.throws(()=>reviewPackage(JSON.stringify(x)));
+});

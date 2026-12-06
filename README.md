@@ -1,4 +1,4 @@
-# MooBeePhoneStudio 0.11.0
+# MooBeePhoneStudio 0.12.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.
 
@@ -113,3 +113,12 @@ Technician reported a successful isolated IOKit probe on macOS on 2026-12-06: re
 For OEM package integrity, run `python3 package_review.py /path/to/package EXPECTED_SHA256` (Windows: `py package_review.py ...`) with the 64-hex SHA-256 from an independently trusted OEM reference. The tool hashes the selected file without executing it, refuses malformed references and oversized inputs, and returns match/mismatch separately from signer identity. A digest match is not proof of OEM identity, and does not authorize installation. Existing Authenticode certificate-reference checks remain separate. No official OEM package tested or installed.
 
 Local Linux: 76 Python tests discovered, 72 passed/4 Windows-only skipped, 12 Node tests passed, Python compilation passed. The Python USB engine is byte-identical. Native frontend build for this revision and Windows ACL validation require CI. No anti-theft bypass, device modification, release, or installer.
+
+
+## Sprint 012 / v0.12.0
+
+Prior PR #2 head df5319eb3b0bbcec4f2488489cb9eda32bd2b4b8, run 47619998488: all native build and Cargo steps passed, Linux/macOS Python passed; Windows Python 74 passed, 1 error, 1 skip. Windows lab rejection narrowed to `file_owner`. This revision creates only missing database files with an explicit owner-only FileSecurity descriptor using the .NET Framework FileStream CreateNew overload. Existing files are never repaired or overwritten; owner and permissions are still verified. Windows storage remains lab-only pending Windows CI and review; residual journal ownership after abnormal shutdown is not validated. No live records in lab.
+
+Native Host Diagnostics now has an explicit authorization button for a host-wide USB count using nusb 0.2.9, with no device open/claim, commands, identifiers, or pairing; counts may differ from filtered Python inventories. Native compilation and runtime tests pending CI. Drivers tab can review an imported `package_review.py` JSON result, not independently authenticate an OEM. Python USB engine and earlier technician-reported isolated macOS event acceptance are preserved. Windows/Linux physical USB acceptance and authorized recovery remain unverified.
+
+Local tests: 79 Python discovered, 74 passed, 5 Windows-only skipped; 14 Node tests passed; Python compilation passed. No anti-theft circumvention, device changes, installers, release or merge.

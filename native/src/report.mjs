@@ -28,3 +28,11 @@ export function reviewEventProbe(raw) {
   if(Object.keys(r).some(k=>!['registration','device_identity_verified','inventory_polling','disconnect_event','reconnect_event'].includes(k))) throw Error('probe');
   return {registration:true,disconnectEvent:r.disconnect_event,reconnectEvent:r.reconnect_event,deviceIdentityVerified:false};
 }
+
+// Offline review of package_review.py output, not a new hash or trust decision.
+export function reviewPackage(raw) {
+  if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576) throw Error('size');
+  const p=JSON.parse(raw);
+  if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).sort().join(',')!=='bytes,installed,oem_identity_verified,reference_match,sha256'||typeof p.sha256!=='string'||!/^[0-9a-f]{64}$/.test(p.sha256)||!Number.isSafeInteger(p.bytes)||p.bytes<0||p.bytes>8*1024**3||typeof p.reference_match!=='boolean'||p.installed!==false||p.oem_identity_verified!==false) throw Error('package');
+  return {sha256:p.sha256,bytes:p.bytes,referenceMatch:p.reference_match};
+}

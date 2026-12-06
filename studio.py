@@ -53,12 +53,10 @@ class History:
             return conn
         if self.windows_acl_lab:
             from windows_acl import prepare_private_directory
-            prepare_private_directory(self.directory)
+            prepare_private_directory(self.directory, create_database=True)
             path = self.directory / 'history.sqlite3'
-            if not path.exists():
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                os.close(fd)
-            prepare_private_directory(self.directory)
+            if not path.is_file():
+                raise PermissionError('Private database was not created')
             conn = sqlite3.connect(path, timeout=3)
             try:
                 conn.execute('PRAGMA temp_store=MEMORY')
