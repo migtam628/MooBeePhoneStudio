@@ -184,3 +184,20 @@ Run `python3 -m unittest test_frp_lab -v` for the focused regression suite.
 ### v0.18.0 physical USB cable acceptance (Python)
 
 Run `python3 physical_usb_check.py --authorized` with permission to test the connected phone (use `--lang es` for Spanish prompts). Connect, disconnect and reconnect only the test phone, pressing Enter after each connection state stabilizes. Optionally redirect stdout to `usb-cable-check.json`; prompts are on stderr. The tool uses the existing read-only USB inventory function, not ADB or device commands. A consistent cycle requires exactly one recognized USB descriptor record to disappear and the original inventory multiset to return. It does not identify a unique physical phone, verify FRP status or perform account recovery. Unavailable inventory, no observed change and ambiguous changes are separate non-success outcomes. Other USB devices must remain unchanged; mode changes or multiple records may produce an ambiguous result. No raw identifiers are exported. The native Tauri version remains unchanged. Physical test on the user's phone remains pending.
+
+## v0.19.0 — host portable-device inventory
+
+Run `python3 hardware_inventory.py --authorized` for read-only host USB and
+portable-device counts. Linux reports udev MTP classifications, Windows reports
+WPD devices (not necessarily MTP), and macOS has no portable-device adapter in
+this revision. A missing tag or zero count is not proof that a device lacks MTP.
+No MTP session is opened and no content is accessed. For a normally unlocked,
+owner-authorized phone only, `--observed normal_unlocked` additionally reuses the
+existing ADB device-list parser (no shell commands) and compares a single reported Samsung model
+with SM-A135U. Recovery and verification screen observations are technician
+annotations only; they do not initiate ADB diagnostics or device operations.
+The new tool does not prove firmware compatibility, identity or recovery.
+
+Previous technician-reported v0.18.0 physical cable evidence: counts 1, 0, 1;
+consistent_cable_cycle; identity and recovery not verified. This is historical
+acceptance evidence, not a physical test of v0.19.0.
