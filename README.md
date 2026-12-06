@@ -221,3 +221,11 @@ Historical v0.19.0 Mac acceptance: one USB inventory entry; portable adapter
 unsupported in that version; normal authorized Android connection not
 established. This evidence does not validate the new macOS product-label
 adapter, device identity, or recovery. Windows storage remains restricted.
+
+## v0.21.0 — physical hardware report and normal-use imaging inventory
+
+The technician's v0.20.0 macOS report recorded one USB inventory entry, zero MTP product-label hints, no ADB request and no established identity, MTP session or recovery. The result confirms that the label adapter executed, not that MTP is unavailable.
+
+The optional imaging-class interface summary uses cached host metadata on macOS and Linux only after a normal-unlocked observation and a single already-authorized ADB listing. It is host-wide, not a device-specific count, and does not establish MTP capability, access or identity. Windows reports unsupported. No interface is opened, no transfer is performed, no new pairing or shell command is issued. The existing engine is unchanged.
+
+Run `python3 hardware_inventory.py --authorized` for the existing basic inventory; the new summary remains not requested unless a normally unlocked device already has legitimate USB debugging authorization. For that normal-use case, use `python3 hardware_inventory.py --authorized --observed normal_unlocked`. Use `--format text --lang es` for Spanish. Native Host diagnostics now accepts the JSON report locally, including v0.20.0 reports, without additional IPC permissions. The native Rust engine remains v0.16.0; new frontend changes require CI compilation. No physical interface acceptance is claimed.

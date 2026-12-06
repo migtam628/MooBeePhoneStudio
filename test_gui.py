@@ -94,7 +94,7 @@ class GuiTests(unittest.TestCase):
         a.set_observation(1)
         second=a.diagnostic_report()
         self.assertEqual(first['scan_completed_utc'],second['scan_completed_utc'])
-        self.assertEqual(second['version'],'0.20.0')
+        self.assertEqual(second['version'],'0.21.0')
         a.auth.set(False)
         self.assertIsNone(a.scan_completed_utc)
         with self.assertRaises(ValueError):a.diagnostic_report()

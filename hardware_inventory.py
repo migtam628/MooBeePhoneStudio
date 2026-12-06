@@ -9,6 +9,7 @@ import re
 import shutil
 from engine import run, usb_scan, parse_devices
 from frp import normalize_model
+import interface_inventory
 
 OBSERVATIONS = ('unknown', 'normal_unlocked', 'recovery_screen', 'verification_screen')
 
@@ -141,6 +142,8 @@ def collect(authorized, observed='unknown'):
             'authorization_attested': True, 'observed_screen': observed,
             'usb': {'status': status, 'count': count},
             'portable': portable_inventory(osname), 'android': android,
+            'interfaces': interface_inventory.collect(osname,
+                observed == 'normal_unlocked' and android['connection'] == 'authorized_normal_connection'),
             'device_identity_verified': False, 'recovery_verified': False,
             'device_modified': False, 'frp_status': 'not_determined'}
 
@@ -167,6 +170,7 @@ def summary_text(report, lang='en'):
         'Inventario de hardware (solo lectura)' if es else 'Hardware inventory (read-only)',
         ('Dispositivos USB detectados: ' if es else 'Detected USB inventory entries: ') + count(usb['count']),
         ('Indicadores de dispositivo portátil: ' if es else 'Portable-device hints: ') + count(portable_data['count']),
+        ('Interfaces de imagen del equipo: ' if es else 'Host imaging-class interfaces: ') + count(report.get('interfaces', {}).get('imaging_class_count')),
         'Los indicadores no verifican una sesión MTP.' if es else 'Hints do not verify an MTP session.',
         ('ADB: ' + connection),
         ('Modelo indicado: ' if es else 'Reported model: ') + (android['model'] or not_available),
