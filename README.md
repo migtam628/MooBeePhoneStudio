@@ -180,3 +180,7 @@ explicitly simulated and cannot complete a physical recovery case. Revoking
 authorization clears the panel. The native Tauri app remains at v0.16.0.
 
 Run `python3 -m unittest test_frp_lab -v` for the focused regression suite.
+
+### v0.18.0 physical USB cable acceptance (Python)
+
+Run `python3 physical_usb_check.py --authorized` with permission to test the connected phone (use `--lang es` for Spanish prompts). Connect, disconnect and reconnect only the test phone, pressing Enter after each connection state stabilizes. Optionally redirect stdout to `usb-cable-check.json`; prompts are on stderr. The tool uses the existing read-only USB inventory function, not ADB or device commands. A consistent cycle requires exactly one recognized USB descriptor record to disappear and the original inventory multiset to return. It does not identify a unique physical phone, verify FRP status or perform account recovery. Unavailable inventory, no observed change and ambiguous changes are separate non-success outcomes. Other USB devices must remain unchanged; mode changes or multiple records may produce an ambiguous result. No raw identifiers are exported. The native Tauri version remains unchanged. Physical test on the user's phone remains pending.
