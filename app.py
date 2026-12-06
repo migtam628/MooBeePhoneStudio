@@ -1,5 +1,5 @@
 import json, queue, sqlite3, threading, tkinter as tk, webbrowser
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 from engine import VERSION, LINKS, scan, report
 from studio import History, inventory
 from cases import Cases
@@ -8,7 +8,7 @@ from mac_hotplug import MacHotplug
 import sys
 from windows_support import WindowsHotplug, inspect_signature
 import os
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
@@ -40,12 +40,12 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('MooBeePhoneStudio '+APP_VERSION); self.geometry('1100x800'); self.minsize(800,650)
         self.lang=tk.StringVar(value='en'); self.model=tk.StringVar(value='Samsung Galaxy A13'); self.auth=tk.BooleanVar(value=False); self.observed=0; self.result=None; self.busy=False; self.failed=False
-        self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=WindowsHotplug() if os.name == 'nt' else MacHotplug() if sys.platform == 'darwin' else LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0
+        self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=WindowsHotplug() if os.name == 'nt' else MacHotplug() if sys.platform == 'darwin' else LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0; self.usb_event_batches=0; self.poll_requests=0
         self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
     def auth_changed(self, *_):
         self.auth_epoch += 1
         if not self.auth.get():
-            self.auto.set(False); self.pending_usb=False; self.result=None; self.failed=False
+            self.auto.set(False); self.pending_usb=False; self.result=None; self.failed=False; self.usb_event_batches=0; self.poll_requests=0
             for tree in (self.usb,self.adb,self.unified,self.case_tree): tree.delete(*tree.get_children())
             self.hist.delete(*self.hist.get_children())
             self.refresh()
@@ -53,7 +53,9 @@ class App(tk.Tk):
         self.hotplug.close(); self.history.close(); self.cases.close(); self.destroy()
     def event_tick(self):
         changed = self.hotplug.drain()
-        self.auto_btn.config(text=self.e(3)+" — "+self.case_text(12 if self.hotplug.available else 13))
+        if self.auth.get() and self.auto.get() and changed: self.usb_event_batches += 1
+        counters = (f" | Events: {self.usb_event_batches} / polls: {self.poll_requests}" if self.lang.get()=='en' else f" | Eventos: {self.usb_event_batches} / sondeos: {self.poll_requests}")
+        self.auto_btn.config(text=self.e(3)+" — "+self.case_text(12 if self.hotplug.available else 13)+counters)
         if self.auto.get() and self.auth.get():
             self.pending_usb = self.pending_usb or changed
             if self.pending_usb and not self.busy:
@@ -83,7 +85,8 @@ class App(tk.Tk):
             self.case_tree.insert('', 'end', iid=row['id'], values=(row['id'],row['utc'],self.case_text(9 if row['status']=='open' else 10),evidence['usb_count'],evidence['adb_count']))
     def e(self,i): return EXTRA[self.lang.get()][i]
     def auto_tick(self):
-        if self.auto.get() and self.auth.get() and not self.busy: self.start()
+        if self.auto.get() and self.auth.get() and not self.busy:
+            self.poll_requests += 1; self.start()
         self.after(10000,self.auto_tick)
     def t(self,i): return TEXT[self.lang.get()][i]
     def status(self,s): return STATUS[self.lang.get()].get(s,s)
@@ -135,15 +138,18 @@ class App(tk.Tk):
         if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
         path=filedialog.askopenfilename(filetypes=[('Windows packages','*.exe *.msi *.cat')])
         if not path: return
+        prompt = ("Optional: enter the signer certificate SHA-256 from an independently trusted OEM source (64 hex characters). Blank = no comparison." if self.lang.get()=='en' else "Opcional: ingrese el SHA-256 del certificado del firmante de una fuente OEM independiente (64 caracteres hexadecimales). Vacío = sin comparación.")
+        reference=simpledialog.askstring('MooBee',prompt,parent=self)
+        if reference is None: return
         epoch=self.auth_epoch; q=queue.Queue()
         def worker():
-            try: q.put(inspect_signature(path))
+            try: q.put(inspect_signature(path,reference.strip() or None))
             except Exception: q.put(None)
         def poll():
             try: value=q.get_nowait()
             except queue.Empty: self.after(100,poll); return
             if epoch!=self.auth_epoch or not self.auth.get(): return
-            note='Signature status only; OEM identity not verified. No installation.' if self.lang.get()=='en' else 'Solo estado de firma; identidad OEM no verificada. Sin instalación.'
+            note='Signature and optional reference comparison only; OEM identity not independently verified. No installation.' if self.lang.get()=='en' else 'Firma y comparación opcional; identidad OEM no verificada independientemente. Sin instalación.'
             messagebox.showinfo('MooBee',note+'\n'+(json.dumps(value,ensure_ascii=False) if value else self.t(32)))
         threading.Thread(target=worker,daemon=True).start(); self.after(100,poll)
     def tree(self,parent,indices):
@@ -202,7 +208,7 @@ class App(tk.Tk):
         path=filedialog.asksaveasfilename(defaultextension='.json',filetypes=[('JSON','*.json')])
         if path:
             try:
-                with open(path,'w',encoding='utf-8') as file: json.dump({**report(self.result,self.model.get(),OBS[self.observed],True),"version":APP_VERSION,"engine_version":VERSION},file,indent=2,ensure_ascii=False)
+                with open(path,'w',encoding='utf-8') as file: json.dump({**report(self.result,self.model.get(),OBS[self.observed],True),"version":APP_VERSION,"engine_version":VERSION,"monitoring":{"native_available":self.hotplug.available,"event_batches":self.usb_event_batches,"poll_requests":self.poll_requests}},file,indent=2,ensure_ascii=False)
             except OSError: return messagebox.showerror('MooBee',self.t(32))
             messagebox.showinfo('MooBee',self.t(31))
 if __name__=='__main__': App().mainloop()

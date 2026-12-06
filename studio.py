@@ -34,8 +34,11 @@ def summary(result):
 
 
 class History:
-    def __init__(self, directory=None, session_only=False):
-        self.session_only = session_only or os.name == 'nt'
+    def __init__(self, directory=None, session_only=False, *, windows_acl_lab=False):
+        if windows_acl_lab and (os.name != 'nt' or directory is None or session_only):
+            raise ValueError('Windows ACL lab requires explicit Windows directory')
+        self.windows_acl_lab = windows_acl_lab
+        self.session_only = session_only or (os.name == 'nt' and not windows_acl_lab)
         self.anchor = None
         self.uri = 'file:mps-' + uuid.uuid4().hex + '?mode=memory&cache=shared'
         self.directory = Path(directory) if directory is not None else Path.home() / '.moobee-phone-studio'
@@ -47,6 +50,22 @@ class History:
             conn = sqlite3.connect(self.uri, uri=True)
             conn.execute("PRAGMA temp_store=MEMORY")
             conn.execute('CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, utc TEXT NOT NULL, summary TEXT NOT NULL)')
+            return conn
+        if self.windows_acl_lab:
+            from windows_acl import prepare_private_directory
+            prepare_private_directory(self.directory)
+            path = self.directory / 'history.sqlite3'
+            if not path.exists():
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                os.close(fd)
+            prepare_private_directory(self.directory)
+            conn = sqlite3.connect(path, timeout=3)
+            try:
+                conn.execute('PRAGMA temp_store=MEMORY')
+                conn.execute('CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, utc TEXT NOT NULL, summary TEXT NOT NULL)')
+            except Exception:
+                conn.close()
+                raise
             return conn
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.directory.is_symlink() or not self.directory.is_dir():

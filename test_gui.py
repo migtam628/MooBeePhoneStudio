@@ -45,3 +45,17 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(a.auto.get())
         self.assertFalse(a.usb.get_children())
         self.assertFalse(a.adb.get_children())
+
+    def test_event_and_poll_counters_are_separate(self):
+        a=self.app; a.auto.set(True)
+        with patch.object(a.hotplug,'drain',return_value=True), patch.object(a,'start') as start:
+            a.event_tick()
+            start.assert_called_once()
+            self.assertEqual(a.usb_event_batches,1)
+            self.assertEqual(a.poll_requests,0)
+        with patch.object(a,'start') as start:
+            a.auto_tick()
+            start.assert_called_once()
+            self.assertEqual(a.poll_requests,1)
+        a.auth.set(False)
+        self.assertEqual((a.usb_event_batches,a.poll_requests),(0,0))

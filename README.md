@@ -1,4 +1,4 @@
-# MooBeePhoneStudio 0.4.2
+# MooBeePhoneStudio 0.9.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.
 
@@ -83,3 +83,16 @@ Signature inspection now fails closed as `Unverified` on subprocess failures, ti
 Local Linux validation: `xvfb-run -a python3 -m unittest discover -v` (62 discovered, 60 passed, 2 Windows-only skipped); `node --test native/src/*.test.mjs` (7 passed); `python3 -m compileall -q .`. CI now requests macOS Python tests and explicitly checks out the PR head for validation. Native Rust compilation for this revision is pending. No device changes, installers, releases or new physical-device acceptance are claimed.
 
 Mac testing: run `python3 app.py`; after owner authorization, scan and enable auto-refresh. Confirm the label shows USB events + polling, disconnect/reconnect an authorized device and verify counts and refresh. If fallback is displayed, run `python3 -m unittest test_sprint008 -v` and share the test output (no serials or credentials). No factory reset or account bypass is required for this test.
+
+
+## Sprint 009 / v0.9.0
+
+Baseline PR #2 exact head 87e4d86f845eea5251190212d1985abd3b089298: GitHub Actions run 47614601729 completed Windows/Linux Tauri debug/no-bundle builds, Cargo tests and Python jobs successfully. Windows Python discovered 62 cases (61 passed, one skipped); both signature failure and unsigned-package tests passed. macOS hosted jobs cancelled. GitHub retired macos-14 on 2026-11-02 (https://github.com/actions/runner-images); both matrices now use macos-15 ARM64. New runner execution is pending. The technician reported 10/10 physical macOS checks with v0.8.0 and Samsung SM-A135U, including automatic rediscovery on reconnect. This proves the combined watcher/polling path, not isolated IOKit event delivery. No v0.9.0 physical device acceptance is claimed.
+
+The app now counts drained/coalesced USB event batches separately from scheduled polling requests during an authorized auto-refresh session. Counters reset on authorization revocation. Exported reports contain only the coarse monitoring counts and watcher availability, not event payloads. On the Mac, run `python3 app.py`, authorize, enable auto-refresh, disconnect/reconnect the phone, and observe whether Events increases independently of polls. Run `python3 -m unittest test_sprint008 -v` for IOKit registration.
+
+Windows driver inspection now displays the SHA-256 fingerprint of a valid signer certificate, and can compare it with an explicitly supplied independent OEM reference (64 hexadecimal characters). A match does not establish independent OEM provenance, and no software is installed. Do not use the package itself as the source of its trusted reference. The native Rust host command adds target pointer width and build profile to OS/architecture; no device access, new process execution, or generic IPC is exposed.
+
+Windows ACL persistence is an experimental lab-only path (`windows_acl_lab=True` with an explicit temporary directory), not enabled for normal application or CLI use. The guard requires a local fixed NTFS drive, existing non-reparse ancestry, an owner-only protected directory ACL, expected SQLite files and validated file ACLs/link counts before opening the DB. It rejects inherited or unexpected permissions instead of changing an existing directory. It is not protection against administrators, the same account, or concurrent hostile changes to the directory ancestry; the caller must supply a trusted private parent. Native Windows fixtures exercise reopen/persistence and rejection of inherited permissions and unexpected files. Normal Windows case/history storage stays session-only until native ACL tests and review are complete. Do not use live records in the lab.
+
+Local regression: `xvfb-run -a python3 -m unittest discover -v` (69 discovered, 65 passed, 4 Windows-only skipped), `node --test native/src/*.test.mjs` (7 passed), `python3 -m compileall -q .`; USB engine byte-identical. Native Rust compilation for this new head requires CI; no local Rust toolchain. No hardware test on Windows/Linux, no device modification, anti-theft circumvention, automated driver installation, installer or release.

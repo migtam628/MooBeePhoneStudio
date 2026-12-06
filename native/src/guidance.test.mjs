@@ -13,6 +13,8 @@ test('official HTTPS only',()=>{
   assert.ok(recoveryResources().some(x=>x.key==='enterprise'));
 });
 test('validate fixed host facts',()=>{
-  assert.deepEqual(hostFacts(['macos','aarch64']),{os:'macos',arch:'aarch64'});
-  assert.throws(()=>hostFacts(['macos','private path']));
+  assert.deepEqual(hostFacts(['macos','aarch64','64','debug']),{os:'macos',arch:'aarch64',bits:'64',profile:'debug'});
+  assert.throws(()=>hostFacts(['macos','private path','64','debug']));
+  assert.throws(()=>hostFacts(['macos','aarch64','private','release']));
+  assert.throws(()=>hostFacts(['macos','aarch64','64','unknown']));
 });

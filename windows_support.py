@@ -1,6 +1,8 @@
 """Windows notification and offline signature inspection; never installs software."""
 import ctypes as c
 import json
+import hmac
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -65,15 +67,19 @@ class WindowsHotplug:
                 _retained.append(self)
 
 
-def inspect_signature(path):
+def inspect_signature(path, expected_certificate_sha256=None):
     """Report Windows trust status; never execute a package or assert OEM identity."""
+    if expected_certificate_sha256 is not None:
+        expected_certificate_sha256 = expected_certificate_sha256.strip().lower()
+        if not re.fullmatch(r'[0-9a-f]{64}', expected_certificate_sha256):
+            raise ValueError('Expected SHA-256 certificate fingerprint (64 hex characters)')
     if os.name != 'nt':
         raise OSError('Windows signature inspection only')
     p = Path(path).resolve(strict=True)
     if not p.is_file() or p.suffix.lower() not in ('.exe', '.msi', '.cat'):
         raise ValueError('Select a local EXE, MSI or CAT package')
     exe = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
-    script = "$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath $env:MPS_SIGNATURE_FILE; [pscustomobject]@{status=$s.Status.ToString(); signer=$s.SignerCertificate.Subject} | ConvertTo-Json -Compress"
+    script = "$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath $env:MPS_SIGNATURE_FILE; $fingerprint=$null; if ($null -ne $s.SignerCertificate) { $sha=[Security.Cryptography.SHA256]::Create(); try { $fingerprint=[BitConverter]::ToString($sha.ComputeHash($s.SignerCertificate.RawData)).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() } }; [pscustomobject]@{status=$s.Status.ToString(); signer=$s.SignerCertificate.Subject; certificate_sha256=$fingerprint} | ConvertTo-Json -Compress"
     try:
         result = subprocess.run([str(exe), '-NoProfile', '-NonInteractive', '-Command', script],
                                 env={**os.environ, 'MPS_SIGNATURE_FILE': str(p)},
@@ -83,10 +89,15 @@ def inspect_signature(path):
             raise ValueError('Invalid signature result')
     except (OSError, subprocess.SubprocessError, ValueError):
         return {'status': 'Unverified', 'signer': None,
+                'certificate_sha256': None, 'reference_match': False if expected_certificate_sha256 else None,
                 'oem_identity_verified': False, 'installed': False}
     status = data.get('status')
     if status not in ('Valid','UnknownError','NotSigned','HashMismatch','NotTrusted','NotSupportedFileFormat','Incompatible'):
         status = 'Unverified'
     signer = data.get('signer') if status != 'Unverified' else None
+    fingerprint = data.get('certificate_sha256')
+    fingerprint = fingerprint.lower() if status == 'Valid' and isinstance(fingerprint,str) and re.fullmatch(r'[0-9a-fA-F]{64}',fingerprint) else None
+    match = None if expected_certificate_sha256 is None else bool(fingerprint and hmac.compare_digest(fingerprint, expected_certificate_sha256))
     return {'status': status, 'signer': signer[:512] if isinstance(signer, str) else None,
+            'certificate_sha256': fingerprint, 'reference_match': match,
             'oem_identity_verified': False, 'installed': False}

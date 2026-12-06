@@ -44,7 +44,7 @@ class Sprint008Tests(unittest.TestCase):
                 for error in (subprocess.CalledProcessError(1, ['powershell']), subprocess.TimeoutExpired('powershell',30), OSError('unavailable')):
                     with patch('windows_support.subprocess.run', side_effect=error):
                         result = inspect_signature(p)
-                        self.assertEqual(result, {'status':'Unverified','signer':None,'oem_identity_verified':False,'installed':False})
+                        self.assertEqual(result, {'status':'Unverified','signer':None,'certificate_sha256':None,'reference_match':None,'oem_identity_verified':False,'installed':False})
                 for payload in ('[]','not JSON','{"status":"fake","signer":"fake"}'):
                     with patch('windows_support.subprocess.run', return_value=subprocess.CompletedProcess([],0,payload,'')):
                         self.assertEqual(inspect_signature(p)['status'], 'Unverified')

@@ -20,6 +20,6 @@ export function recoveryResources() {
   return resources.filter(x=>['account','protection','samsungSupport','pixelSupport','motorolaSupport','xiaomiSupport','oneplusSupport','enterprise'].includes(x.key));
 }
 export function hostFacts(value) {
-  if (!Array.isArray(value) || value.length!==2 || !['linux','macos','windows'].includes(value[0]) || !['x86_64','aarch64','x86','arm'].includes(value[1])) throw Error('host');
-  return {os:value[0],arch:value[1]};
+  if (!Array.isArray(value) || value.length!==4 || !['linux','macos','windows'].includes(value[0]) || !['x86_64','aarch64','x86','arm'].includes(value[1]) || !['32','64'].includes(value[2]) || !['debug','release'].includes(value[3])) throw Error('host');
+  return {os:value[0],arch:value[1],bits:value[2],profile:value[3]};
 }

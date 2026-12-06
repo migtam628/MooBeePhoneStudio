@@ -11,8 +11,8 @@ from studio import History, summary
 
 
 class Cases:
-    def __init__(self, directory=None, session_only=False):
-        self.history = History(directory, session_only)
+    def __init__(self, directory=None, session_only=False, *, windows_acl_lab=False):
+        self.history = History(directory, session_only, windows_acl_lab=windows_acl_lab)
 
     def connect(self):
         conn = self.history._connect()
