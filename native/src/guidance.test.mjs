@@ -1,0 +1,16 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {resources,driverResources,recoveryResources,hostFacts} from './guidance.mjs';
+test('Windows OEM driver links, macOS no Windows driver',()=>{
+  assert.ok(driverResources('windows').some(x=>x.key==='samsungDriver'));
+  assert.ok(!driverResources('macos').some(x=>x.key==='samsungDriver'));
+});
+test('official HTTPS only',()=>{
+  const domains=['accounts.google.com','support.google.com','developer.android.com','developer.samsung.com','www.samsung.com'];
+  for(const x of resources){const u=new URL(x.url);assert.equal(u.protocol,'https:');assert.ok(domains.includes(u.hostname));}
+  assert.equal(recoveryResources().length,3);
+});
+test('validate fixed host facts',()=>{
+  assert.deepEqual(hostFacts(['macos','aarch64']),{os:'macos',arch:'aarch64'});
+  assert.throws(()=>hostFacts(['macos','private path']));
+});

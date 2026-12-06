@@ -2,6 +2,9 @@ import json, queue, sqlite3, threading, tkinter as tk, webbrowser
 from tkinter import ttk, filedialog, messagebox
 from engine import VERSION, LINKS, scan, report
 from studio import History, inventory
+from cases import Cases
+from hotplug import LinuxHotplug
+APP_VERSION = "0.6.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
@@ -31,10 +34,48 @@ EXTRA = {
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('MooBeePhoneStudio '+VERSION); self.geometry('1100x800'); self.minsize(800,650)
+        super().__init__(); self.title('MooBeePhoneStudio '+APP_VERSION); self.geometry('1100x800'); self.minsize(800,650)
         self.lang=tk.StringVar(value='en'); self.model=tk.StringVar(value='Samsung Galaxy A13'); self.auth=tk.BooleanVar(value=False); self.observed=0; self.result=None; self.busy=False; self.failed=False
-        self.auto=tk.BooleanVar(value=False); self.history=History()
-        self.render(); self.after(10000,self.auto_tick)
+        self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0
+        self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
+    def auth_changed(self, *_):
+        self.auth_epoch += 1
+        if not self.auth.get():
+            self.auto.set(False); self.pending_usb=False; self.result=None; self.failed=False
+            for tree in (self.usb,self.adb,self.unified,self.case_tree): tree.delete(*tree.get_children())
+            self.refresh()
+    def close_app(self):
+        self.hotplug.close(); self.destroy()
+    def event_tick(self):
+        changed = self.hotplug.drain()
+        self.auto_btn.config(text=self.e(3)+" — "+self.case_text(12 if self.hotplug.available else 13))
+        if self.auto.get() and self.auth.get():
+            self.pending_usb = self.pending_usb or changed
+            if self.pending_usb and not self.busy:
+                self.pending_usb=False; self.start()
+        else: self.pending_usb=False
+        self.after(500,self.event_tick)
+    def case_text(self, i):
+        words = {'en':['Cases','Case ID','State','Open case from current scan','Refresh cases','Close selected','Delete selected','Delete selected case permanently?','Case operation unavailable','Open','Closed','Cases store only coarse evidence; a closed case does not establish successful recovery.','USB events + polling','Polling fallback'], 'es':['Casos','ID del caso','Estado','Abrir caso del análisis','Actualizar casos','Cerrar seleccionado','Eliminar seleccionado','¿Eliminar el caso seleccionado?','Operación de caso no disponible','Abierto','Cerrado','Los casos guardan solo evidencia general; cerrar un caso no confirma la recuperación.','Eventos USB y sondeo','Sondeo alternativo']}
+        return words[self.lang.get()][i]
+    def case_action(self, action):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
+        try:
+            if action=='create':
+                if self.busy or self.result is None: return messagebox.showwarning('MooBee',self.t(33) if self.busy else self.t(4))
+                self.cases.create(report(self.result,'', 'unknown', True))
+            elif action in ('close','delete'):
+                selected=self.case_tree.selection()
+                if not selected: return
+                if action=='delete' and not messagebox.askyesno('MooBee',self.case_text(7)): return
+                self.cases.change(selected[0],action)
+            rows=self.cases.list()
+        except (OSError, ValueError, sqlite3.Error):
+            return messagebox.showerror('MooBee', self.case_text(8))
+        self.case_tree.delete(*self.case_tree.get_children())
+        for row in rows:
+            evidence=row['evidence']
+            self.case_tree.insert('', 'end', iid=row['id'], values=(row['id'],row['utc'],self.case_text(9 if row['status']=='open' else 10),evidence['usb_count'],evidence['adb_count']))
     def e(self,i): return EXTRA[self.lang.get()][i]
     def auto_tick(self):
         if self.auto.get() and self.auth.get() and not self.busy: self.start()
@@ -47,9 +88,17 @@ class App(tk.Tk):
         top=ttk.Frame(f); top.pack(fill='x'); ttk.Label(top,text=self.t(0),font=('TkDefaultFont',18,'bold')).pack(side='left'); ttk.Label(top,text=self.t(34)).pack(side='right'); c=ttk.Combobox(top,textvariable=self.lang,values=['en','es'],state='readonly',width=5); c.pack(side='right',padx=8); c.bind('<<ComboboxSelected>>',lambda _:self.render())
         r=ttk.Frame(f); r.pack(fill='x',pady=8); ttk.Label(r,text=self.t(1)).pack(side='left'); ttk.Entry(r,textvariable=self.model).pack(side='left',fill='x',expand=True,padx=8); ttk.Checkbutton(f,text=self.t(2),variable=self.auth).pack(anchor='w')
         r=ttk.Frame(f); r.pack(fill='x',pady=8); ttk.Label(r,text=self.t(26)).pack(side='left'); obs=ttk.Combobox(r,values=[self.t(i) for i in range(27,31)],state='readonly',width=32); obs.current(self.observed); obs.pack(side='left',padx=8); obs.bind('<<ComboboxSelected>>',lambda _:setattr(self,'observed',obs.current()))
-        self.btn=ttk.Button(r,text=self.t(3),command=self.start,state='disabled' if self.busy else 'normal'); self.btn.pack(side='right'); ttk.Checkbutton(f,text=self.e(3),variable=self.auto).pack(anchor='w')
+        self.btn=ttk.Button(r,text=self.t(3),command=self.start,state='disabled' if self.busy else 'normal'); self.btn.pack(side='right'); self.auto_btn=ttk.Checkbutton(f,text=self.e(3)+" — "+self.case_text(12 if self.hotplug.available else 13),variable=self.auto); self.auto_btn.pack(anchor='w')
         self.msg=ttk.Label(f,wraplength=950); self.msg.pack(anchor='w'); tabs=ttk.Notebook(f); tabs.pack(fill='both',expand=True,pady=8)
-        vf=ttk.Frame(tabs,padding=10); hf=ttk.Frame(tabs,padding=10); uf=ttk.Frame(tabs,padding=10); af=ttk.Frame(tabs,padding=10); lf=ttk.Frame(tabs,padding=10); tabs.add(vf,text=self.e(0)); tabs.add(uf,text=self.t(6)); tabs.add(af,text=self.t(7)); tabs.add(lf,text=self.t(8)); tabs.add(hf,text=self.e(5))
+        vf=ttk.Frame(tabs,padding=10); hf=ttk.Frame(tabs,padding=10); uf=ttk.Frame(tabs,padding=10); af=ttk.Frame(tabs,padding=10); lf=ttk.Frame(tabs,padding=10); tabs.add(vf,text=self.e(0)); tabs.add(uf,text=self.t(6)); tabs.add(af,text=self.t(7)); tabs.add(lf,text=self.t(8)); tabs.add(hf,text=self.e(5)); cf=ttk.Frame(tabs,padding=10); tabs.add(cf,text=self.case_text(0))
+        self.case_tree=ttk.Treeview(cf,columns=("id","utc","state","usb","adb"),show="headings")
+        for key,label,width in zip(("id","utc","state","usb","adb"),(self.case_text(1),self.e(11),self.case_text(2),self.e(12),self.e(13)),(230,180,90,90,90)):
+            self.case_tree.heading(key,text=label); self.case_tree.column(key,width=width)
+        self.case_tree.pack(fill="both",expand=True)
+        ttk.Label(cf,text=self.case_text(11),wraplength=740).pack(anchor="w")
+        cb=ttk.Frame(cf); cb.pack(fill="x")
+        for i,action in enumerate(("create","list","close","delete"),3):
+            ttk.Button(cb,text=self.case_text(i),command=lambda a=action:self.case_action(a)).pack(side="left")
         self.unified=ttk.Treeview(vf,columns=('source','vendor','model','state','evidence'),show='headings')
         for key,label in zip(('source','vendor','model','state','evidence'),(self.e(1),self.t(36),self.t(39)+' / '+self.t(37),self.t(40),self.e(2))):
             self.unified.heading(key,text=label); self.unified.column(key,width=125)
@@ -85,15 +134,15 @@ class App(tk.Tk):
     def start(self):
         if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
         if self.busy: return
-        self.busy=True; self.failed=False; self.result=None; self.usb.delete(*self.usb.get_children()); self.adb.delete(*self.adb.get_children()); self.unified.delete(*self.unified.get_children()); self.btn.config(state='disabled'); self.refresh(); q=queue.Queue()
+        self.busy=True; self.failed=False; self.result=None; self.usb.delete(*self.usb.get_children()); self.adb.delete(*self.adb.get_children()); self.unified.delete(*self.unified.get_children()); self.btn.config(state='disabled'); self.refresh(); q=queue.Queue(); epoch=self.auth_epoch
         def work():
             try: q.put(scan())
             except Exception: q.put(None)
         def poll():
             try: self.result=q.get_nowait()
             except queue.Empty: self.after(100,poll); return
-            if not self.auth.get(): self.result=None
-            self.busy=False; self.failed=self.result is None; self.btn.config(state='normal'); self.refresh()
+            if not self.auth.get() or epoch!=self.auth_epoch: self.result=None
+            self.busy=False; self.failed=self.result is None and self.auth.get() and epoch==self.auth_epoch; self.btn.config(state='normal'); self.refresh()
         threading.Thread(target=work,daemon=True).start(); self.after(100,poll)
     def load_history(self):
         try:
@@ -120,7 +169,7 @@ class App(tk.Tk):
         path=filedialog.asksaveasfilename(defaultextension='.json',filetypes=[('JSON','*.json')])
         if path:
             try:
-                with open(path,'w',encoding='utf-8') as file: json.dump(report(self.result,self.model.get(),OBS[self.observed],True),file,indent=2,ensure_ascii=False)
+                with open(path,'w',encoding='utf-8') as file: json.dump({**report(self.result,self.model.get(),OBS[self.observed],True),"version":APP_VERSION,"engine_version":VERSION},file,indent=2,ensure_ascii=False)
             except OSError: return messagebox.showerror('MooBee',self.t(32))
             messagebox.showinfo('MooBee',self.t(31))
 if __name__=='__main__': App().mainloop()
