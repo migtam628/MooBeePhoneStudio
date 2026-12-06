@@ -1,4 +1,4 @@
-# MooBeePhoneStudio 0.12.0
+# MooBeePhoneStudio 0.14.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.
 
@@ -130,3 +130,18 @@ Prior CI run 47620487231 at 1ed269ad7326b1955108ef5a574675bdbb6757ef: all native
 Native Drivers includes bilingual Authenticode evidence comparison against a separately supplied certificate SHA-256 reference; imported data is untrusted and cannot prove OEM identity or authorize installation. On Windows, generate evidence using `py signature_review.py "C:\path\package.exe" > signature.json` (PowerShell 7 or cmd; ensure UTF-8 JSON when redirecting). Import the JSON in the native Drivers tab and enter the independently sourced certificate fingerprint. The command does not run the package. The existing digest and official support resources remain separate. No real OEM package validation is claimed.
 
 Technician-supplied v0.11.0 macOS report review passed locally (USB and ADB observed, native_available true, event_batches 1, poll_requests 1; no FRP status determination or modification). Earlier independent IOKit physical probe remains valid. The Python USB engine is byte-identical. Local tests: 80 Python discovered (75 passed, 5 Windows-only skipped), 17 Node tests passed, Python compilation passed. New Rust builds/runtime and native Windows crash recovery require CI. No device modification, anti-theft circumvention, release, installer or merge.
+
+## Sprint 014 — FRP recovery module (Python desktop)
+
+The first tab is now a bilingual, owner-authorized recovery assessment dashboard for Samsung SM-A135U. Scan with the unchanged USB/ADB engine, select the observed screen, choose an official recovery route, and review the evidence. The optional reference model compares exact model codes only; a match is not proof of firmware compatibility, signature, carrier or build suitability. Sideload mode does not expose an authorized shell. The module never changes device state, collects credentials or claims direct FRP removal.
+
+- Google: use the official account recovery page, then sign in on the device with a previously synced account.
+- Samsung: contact an authorized service center with proof of purchase if account recovery fails.
+- Enterprise: consult the authorized EMM administrator regarding the existing FRP account policy.
+- After legitimate recovery, turn off automatic refresh, perform a fresh authorized scan, select the actual observed screen, and complete the four same-device/setup checks. The result is technician-reported setup completion only, never a direct FRP state reading. New scans, route changes and authorization revocation clear the checklist. Export a separate recovery assessment JSON from the first tab.
+
+Offline assessment: `python3 frp.py diagnostic.json --authorized --reference-model SM-A135U --route account`.
+
+Official sources: https://support.google.com/android/answer/9459346 ; https://www.samsung.com/us/support/answer/ANS10003349/ ; https://support.google.com/work/android/answer/14549362 .
+
+Local validation: 91 Python tests discovered, 86 passed and 5 Windows-only skipped under Xvfb; 17 unchanged JavaScript tests passed. The supplied SM-A135U report was replayed successfully, with Google verification observed, firmware compatibility not verified, and FRP not removed. No new physical recovery was performed. Existing Tauri app remains v0.13.0. Baseline CI 47622112530 passed all three native jobs but Windows Python failed the hot-journal owner check; persistent storage remains lab-only.

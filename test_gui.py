@@ -59,3 +59,19 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(a.poll_requests,1)
         a.auth.set(False)
         self.assertEqual((a.usb_event_batches,a.poll_requests),(0,0))
+
+    def test_frp_dashboard(self):
+        a=self.app
+        a.set_observation(1)
+        p=a.frp_panel
+        self.assertEqual(p.data()['recovery_outcome'],'verification_observed')
+        self.assertIn('SM-A135U',p.summary.cget('text'))
+        for value in p.checks.values(): value.set(True)
+        self.assertEqual(p.data()['recovery_outcome'],'verification_observed')
+        a.set_observation(2)
+        self.assertFalse(any(v.get() for v in p.checks.values()))
+        a.lang.set('es'); a.render()
+        self.assertIn('Modelo detectado',a.frp_panel.summary.cget('text'))
+        a.auth.set(False)
+        self.assertIsNone(a.frp_panel.data())
+        self.assertFalse(any(v.get() for v in a.frp_panel.checks.values()))
