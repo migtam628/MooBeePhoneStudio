@@ -1,3 +1,11 @@
+# Primary workspace — v0.23.0
+
+Use the native Tauri workspace as the primary desktop app. From an equipped development host, install Node/Rust/Tauri prerequisites and run `cd native && npm install`, return to the repository root, then run `python3 launch.py`. The old Tkinter utility is explicitly labeled legacy and remains available using `python3 launch.py --legacy`. No automatic fallback or dependency installation.
+
+The native workspace groups live host USB monitoring, validated JSON evidence (both diagnostic and hardware schemas), official recovery sessions, and local OEM package SHA-256 analysis (maximum 32 MiB). Host-wide native USB counts differ from filtered mobile-vendor inventory. Imported evidence is not live device access. Detailed live ADB/firmware, durable cases/history and actual MTP sessions are not yet migrated. Existing USB engine and Rust IPC permissions are unchanged. No bypass or device modifications.
+
+---
+
 # MooBeePhoneStudio v0.17.0 — Synthetic FRP Laboratory
 
 - Python exports record `scan_completed_utc` at scan completion, not export time. Re-exporting a scan does not refresh that timestamp. Authorization revocation invalidates the scan.
