@@ -1,4 +1,4 @@
-# MooBeePhoneStudio 0.10.0
+# MooBeePhoneStudio 0.11.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.
 
@@ -102,3 +102,14 @@ Local regression: `xvfb-run -a python3 -m unittest discover -v` (69 discovered, 
 Baseline run 47615170876 passed native Tauri compilation and Cargo tests on Windows, Linux and macOS 15. macOS Python passed, including IOKit registration. Windows ACL lab persistence failed before opening SQLite; the original PowerShell error was hidden. The lab now uses encoded PowerShell input and emits only allowlisted failure stages. No ACL checks were relaxed; normal Windows storage remains session-only. Exact underlying rejection and Windows persistence remain unverified.
 
 Run `python3 probe_usb_events.py --authorized` on macOS and follow the two prompts, keeping other USB devices unchanged. It waits only for IOKit notifications, without inventory polling or device modifications. Events are not independently tied to a specific device. The native report viewer validates and displays coarse monitoring counters without retaining payloads; no device scanning or installation is added. Use independently trusted OEM certificate references, not the package itself. No account verification bypass, release or installer.
+
+
+## Sprint 011 / v0.11.0
+
+Baseline PR #2 head e230fc57de1bb08b58f365a63aceaf2f0cb72ab8, CI run 47619235765: all three native Tauri builds and Cargo tests passed; macOS/Linux Python passed; Windows Python 70 passed, 1 error, 1 skip. Windows lab ACL rejected at acl_policy before opening SQLite. New stages distinguish directory/file owner, protection, rule count, principal, access type, rights, propagation and inheritance. No relaxation or confirmed ACL fix; normal Windows records remain memory-only.
+
+Technician reported a successful isolated IOKit probe on macOS on 2026-12-06: registration true, inventory_polling false, disconnect_event true, reconnect_event true, device_identity_verified false. This confirms reported physical USB event delivery independent of inventory polling, not device-specific event identity. The native Host diagnostics tab can import the probe JSON and displays only the allowed coarse fields; this is offline evidence review, not live device scanning.
+
+For OEM package integrity, run `python3 package_review.py /path/to/package EXPECTED_SHA256` (Windows: `py package_review.py ...`) with the 64-hex SHA-256 from an independently trusted OEM reference. The tool hashes the selected file without executing it, refuses malformed references and oversized inputs, and returns match/mismatch separately from signer identity. A digest match is not proof of OEM identity, and does not authorize installation. Existing Authenticode certificate-reference checks remain separate. No official OEM package tested or installed.
+
+Local Linux: 76 Python tests discovered, 72 passed/4 Windows-only skipped, 12 Node tests passed, Python compilation passed. The Python USB engine is byte-identical. Native frontend build for this revision and Windows ACL validation require CI. No anti-theft bypass, device modification, release, or installer.

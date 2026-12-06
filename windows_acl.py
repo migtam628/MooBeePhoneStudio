@@ -29,13 +29,24 @@ function CheckAcl([IO.FileSystemInfo]$item, [bool]$root) {
   NoReparse $item
   $script:stage = 'read_acl'
   $acl = $item.GetAccessControl()
-  $script:stage = 'acl_policy'
+  $kind = if ($root) { 'dir' } else { 'file' }
+  $script:stage = $kind + '_owner'
   if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Owner mismatch' }
+  $script:stage = $kind + '_protection'
   if ($root -and -not $acl.AreAccessRulesProtected) { throw 'Inherited directory ACL' }
+  $script:stage = $kind + '_rule_count'
   $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
   if ($rules.Count -ne 1) { throw 'Unexpected access rules' }
   $r = $rules[0]
-  if ($r.IdentityReference.Value -ne $sid.Value -or $r.AccessControlType -ne $allow -or $r.FileSystemRights -ne $full -or $r.PropagationFlags -ne $none) { throw 'Unexpected access rule' }
+  $script:stage = $kind + '_principal'
+  if ($r.IdentityReference.Value -ne $sid.Value) { throw 'Unexpected principal' }
+  $script:stage = $kind + '_access_type'
+  if ($r.AccessControlType -ne $allow) { throw 'Unexpected access type' }
+  $script:stage = $kind + '_rights'
+  if ($r.FileSystemRights -ne $full) { throw 'Unexpected rights' }
+  $script:stage = $kind + '_propagation'
+  if ($r.PropagationFlags -ne $none) { throw 'Unexpected propagation' }
+  $script:stage = $kind + '_inheritance'
   if ($root -and ($r.IsInherited -or $r.InheritanceFlags -ne $inherit)) { throw 'Unexpected directory inheritance' }
 }
 $script:stage = 'ancestry'
@@ -71,7 +82,9 @@ foreach ($entry in $dir.GetFileSystemInfos()) {
 
 
 STAGES = frozenset(('drive','identity','ancestry','create_acl','create_directory',
-                    'reparse','read_acl','acl_policy','entries'))
+                    'reparse','read_acl','acl_policy','entries')) | frozenset(
+    kind + '_' + check for kind in ('dir','file')
+    for check in ('owner','protection','rule_count','principal','access_type','rights','propagation','inheritance'))
 
 
 def failure_stage(output):

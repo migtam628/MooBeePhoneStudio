@@ -15,3 +15,11 @@ test('coarse monitoring evidence only',()=>{
 test('reject malformed monitoring counters',()=>{
  for(const m of [null,[],{native_available:'true',event_batches:1,poll_requests:0},{native_available:true,event_batches:-1,poll_requests:0},{native_available:true,event_batches:1.5,poll_requests:0},{native_available:true,event_batches:0,poll_requests:9007199254740992}]) assert.throws(()=>review(JSON.stringify({...sample,monitoring:m})));
 });
+
+import {reviewEventProbe} from './report.mjs';
+const probe={registration:true,device_identity_verified:false,inventory_polling:false,disconnect_event:true,reconnect_event:true};
+test('reported isolated IOKit evidence',()=>assert.deepEqual(reviewEventProbe(JSON.stringify(probe)),{registration:true,disconnectEvent:true,reconnectEvent:true,deviceIdentityVerified:false}));
+test('reject identity, polling, extra private fields and malformed probes',()=>{
+ for(const x of [{...probe,device_identity_verified:true},{...probe,inventory_polling:true},{...probe,serial:'private'},{...probe,reconnect_event:'true'},null,[]]) assert.throws(()=>reviewEventProbe(JSON.stringify(x)));
+});
+test('failed registration is not event proof',()=>assert.deepEqual(reviewEventProbe('{"registration":false}'),{registration:false,disconnectEvent:false,reconnectEvent:false,deviceIdentityVerified:false}));

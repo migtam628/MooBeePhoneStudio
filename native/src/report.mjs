@@ -15,3 +15,16 @@ export function review(raw) {
   }
   return {usbCount:r.usb.length, adbCount:r.adb.length, usbStatus:r.usb_status, adbStatus:r.adb_status, states:[...new Set(r.adb.map(x=>x.state).filter(x=>states.includes(x)))],...(monitoring?{monitoring}:{})};
 }
+
+export function reviewEventProbe(raw) {
+  if(typeof raw !== 'string' || new TextEncoder().encode(raw).length > 1048576) throw Error('size');
+  const r=JSON.parse(raw);
+  if(!r || typeof r!=='object' || Array.isArray(r) || typeof r.registration!=='boolean') throw Error('probe');
+  if(r.registration===false) {
+    if(Object.keys(r).length!==1) throw Error('probe');
+    return {registration:false,disconnectEvent:false,reconnectEvent:false,deviceIdentityVerified:false};
+  }
+  if(r.device_identity_verified!==false || r.inventory_polling!==false || typeof r.disconnect_event!=='boolean' || typeof r.reconnect_event!=='boolean') throw Error('probe');
+  if(Object.keys(r).some(k=>!['registration','device_identity_verified','inventory_polling','disconnect_event','reconnect_event'].includes(k))) throw Error('probe');
+  return {registration:true,disconnectEvent:r.disconnect_event,reconnectEvent:r.reconnect_event,deviceIdentityVerified:false};
+}
