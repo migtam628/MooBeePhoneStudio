@@ -1,4 +1,4 @@
-# v0.16.0 — FRP Recovery Phase 3
+# MooBeePhoneStudio v0.17.0 — Synthetic FRP Laboratory
 
 - Python exports record `scan_completed_utc` at scan completion, not export time. Re-exporting a scan does not refresh that timestamp. Authorization revocation invalidates the scan.
 - Native FRP sessions require a timestamped initial report and a strictly newer reported scan completion timestamp plus a new import and technician checklist to complete. Legacy reports with `created_utc` may start a session, but cannot complete one. This is a consistency check, not cryptographic provenance or device identity proof.
@@ -168,3 +168,15 @@ Both the Python GUI and native React/Tauri interface now offer a dedicated Samsu
 Firmware metadata checks report only unavailable / format valid / invalid format for Android release, build, calendar-valid patch date, and baseband from a single authorized ADB record for the target. These are syntactic checks only, not authenticity, signed package compatibility, or carrier/bootloader compatibility verification. Firmware fields stay unavailable in sideload.
 
 Validation: exact baseline local Git tree 53c7557ca81b3589414a8efb5cc1138838519830; original engine.py SHA-256 a436cf956fbb8632da48ca46ff86121bf12deaa37179590edaee826bb1644670 unchanged. Linux virtual-display suite: 100 discovered, 95 passed, 5 Windows-only skipped; Node suite: 22 passed; Python compileall and JSX syntax checks passed. Physical v0.12.0 Samsung diagnostic report replayed: SM-A135U, sideload, observed Google verification, one event batch and one poll, firmware metadata unavailable, Samsung service session active/pending. No new physical recovery or native platform build performed locally. Previous CI run 47624499866 had macOS/Linux Python successes and Windows hot-journal ownership failure; Windows persistence remains lab-only. Native v0.15.0 compilation/GUI acceptance requires CI or an equipped host.
+
+## v0.17.0 synthetic FRP laboratory (Python desktop)
+
+Run `python3 app.py`, attest authorization and select **FRP Lab (simulation)**.
+Choose a fictional official recovery route and outcome; exercise successful,
+rejected, unavailable and verification-return scenarios. These are synthetic
+state transitions, not device operations. No credentials, real device state,
+third-party scripts, firmware, or USB commands enter the lab. All outcomes are
+explicitly simulated and cannot complete a physical recovery case. Revoking
+authorization clears the panel. The native Tauri app remains at v0.16.0.
+
+Run `python3 -m unittest test_frp_lab -v` for the focused regression suite.

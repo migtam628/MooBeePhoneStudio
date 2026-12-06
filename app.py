@@ -11,7 +11,8 @@ from windows_support import WindowsHotplug, inspect_signature
 import os
 from frp_panel import FrpPanel
 from recovery_session import RecoverySessions
-APP_VERSION = "0.16.0"
+from frp_lab_panel import LabPanel
+APP_VERSION = "0.17.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
@@ -51,7 +52,7 @@ class App(tk.Tk):
             self.auto.set(False); self.pending_usb=False; self.result=None; self.scan_completed_utc=None; self.failed=False; self.usb_event_batches=0; self.poll_requests=0
             for tree in (self.usb,self.adb,self.unified,self.case_tree): tree.delete(*tree.get_children())
             self.hist.delete(*self.hist.get_children())
-            self.recovery_sessions.clear(); self.frp_panel.clear()
+            self.recovery_sessions.clear(); self.frp_panel.clear(); self.lab_panel.clear()
             self.refresh()
     def close_app(self):
         self.hotplug.close(); self.history.close(); self.cases.close(); self.destroy()
@@ -102,7 +103,7 @@ class App(tk.Tk):
         r=ttk.Frame(f); r.pack(fill='x',pady=8); ttk.Label(r,text=self.t(26)).pack(side='left'); obs=ttk.Combobox(r,values=[self.t(i) for i in range(27,31)],state='readonly',width=32); obs.current(self.observed); obs.pack(side='left',padx=8); obs.bind('<<ComboboxSelected>>',lambda _:self.set_observation(obs.current()))
         self.btn=ttk.Button(r,text=self.t(3),command=self.start,state='disabled' if self.busy else 'normal'); self.btn.pack(side='right'); self.auto_btn=ttk.Checkbutton(f,text=self.e(3)+" — "+self.case_text(12 if self.hotplug.available else 13),variable=self.auto); self.auto_btn.pack(anchor='w')
         self.msg=ttk.Label(f,wraplength=950); self.msg.pack(anchor='w'); tabs=ttk.Notebook(f); tabs.pack(fill='both',expand=True,pady=8)
-        vf=ttk.Frame(tabs,padding=10); hf=ttk.Frame(tabs,padding=10); uf=ttk.Frame(tabs,padding=10); af=ttk.Frame(tabs,padding=10); lf=ttk.Frame(tabs,padding=10); self.frp_panel=FrpPanel(tabs,self); tabs.add(self.frp_panel,text=self.frp_panel.words['title']); tabs.add(vf,text=self.e(0)); tabs.add(uf,text=self.t(6)); tabs.add(af,text=self.t(7)); tabs.add(lf,text=self.t(8)); tabs.add(hf,text=self.e(5)); cf=ttk.Frame(tabs,padding=10); tabs.add(cf,text=self.case_text(0))
+        vf=ttk.Frame(tabs,padding=10); hf=ttk.Frame(tabs,padding=10); uf=ttk.Frame(tabs,padding=10); af=ttk.Frame(tabs,padding=10); lf=ttk.Frame(tabs,padding=10); self.frp_panel=FrpPanel(tabs,self); tabs.add(self.frp_panel,text=self.frp_panel.words['title']); self.lab_panel=LabPanel(tabs,self); tabs.add(self.lab_panel,text=self.lab_panel.words['title']); tabs.add(vf,text=self.e(0)); tabs.add(uf,text=self.t(6)); tabs.add(af,text=self.t(7)); tabs.add(lf,text=self.t(8)); tabs.add(hf,text=self.e(5)); cf=ttk.Frame(tabs,padding=10); tabs.add(cf,text=self.case_text(0))
         self.case_tree=ttk.Treeview(cf,columns=("id","utc","state","usb","adb"),show="headings")
         for key,label,width in zip(("id","utc","state","usb","adb"),(self.case_text(1),self.e(11),self.case_text(2),self.e(12),self.e(13)),(230,180,90,90,90)):
             self.case_tree.heading(key,text=label); self.case_tree.column(key,width=width)

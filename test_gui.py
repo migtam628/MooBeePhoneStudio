@@ -94,7 +94,22 @@ class GuiTests(unittest.TestCase):
         a.set_observation(1)
         second=a.diagnostic_report()
         self.assertEqual(first['scan_completed_utc'],second['scan_completed_utc'])
-        self.assertEqual(second['version'],'0.16.0')
+        self.assertEqual(second['version'],'0.17.0')
         a.auth.set(False)
         self.assertIsNone(a.scan_completed_utc)
         with self.assertRaises(ValueError):a.diagnostic_report()
+
+    def test_simulated_lab_revocation_and_language(self):
+        a=self.app
+        p=a.lab_panel
+        p.run()
+        self.assertEqual(p.result.outcome,'simulated_success')
+        self.assertIn('SIMULATED SUCCESS',p.output.get())
+        p.scenario.current(4);p.run()
+        self.assertEqual(p.result.outcome,'simulated_recovery_incomplete')
+        a.auth.set(False)
+        self.assertIsNone(p.result)
+        p.run(); self.assertIsNone(p.result)
+        a.auth.set(True);a.lang.set('es');a.render()
+        a.lab_panel.run()
+        self.assertIn('ÉXITO SIMULADO',a.lab_panel.output.get())
