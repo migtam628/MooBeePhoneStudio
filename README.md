@@ -201,3 +201,23 @@ The new tool does not prove firmware compatibility, identity or recovery.
 Previous technician-reported v0.18.0 physical cable evidence: counts 1, 0, 1;
 consistent_cable_cycle; identity and recovery not verified. This is historical
 acceptance evidence, not a physical test of v0.19.0.
+
+## v0.20.0 — host inventory reporting
+
+macOS now queries the built-in System Profiler USB inventory and counts only
+product-label hints explicitly mentioning MTP. This is not MTP protocol
+identification, device access, or an MTP session. A zero result means no such
+labels in that inventory, not that a phone lacks MTP. System Profiler can omit
+hardware; the original registry-based USB engine remains unchanged.
+
+Run `python3 hardware_inventory.py --authorized --format text --lang es`
+for the Spanish summary, or `--lang en` for English. JSON remains the default.
+On an already normally unlocked and authorized phone only, the existing
+`--observed normal_unlocked` option performs device-list diagnostics, and now
+distinguishes an empty recognized list from a non-normal connection. No shell,
+new pairing, or additional firmware acquisition is introduced.
+
+Historical v0.19.0 Mac acceptance: one USB inventory entry; portable adapter
+unsupported in that version; normal authorized Android connection not
+established. This evidence does not validate the new macOS product-label
+adapter, device identity, or recovery. Windows storage remains restricted.

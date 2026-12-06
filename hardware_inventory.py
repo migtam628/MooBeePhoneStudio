@@ -34,7 +34,50 @@ def linux_mtp_count(raw):
     return count if usb_records else None
 
 
+def mac_mtp_label_count(raw):
+    """Count USB product labels mentioning MTP; never infer protocol support.
+
+    System Profiler may omit devices. Return None for malformed or unavailable
+    inventory, and never retain product names, serials, paths or identifiers.
+    """
+    if not isinstance(raw, str) or len(raw) > 8_000_000:
+        return None
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get('SPUSBDataType'), list):
+        return None
+    pending = list(data['SPUSBDataType'])
+    count = visited = 0
+    while pending:
+        node = pending.pop()
+        visited += 1
+        if visited > 100_000 or not isinstance(node, dict):
+            return None
+        children = node.get('_items', [])
+        if not isinstance(children, list):
+            return None
+        pending.extend(children)
+        # Bus headings are not device records. Only consider standard USB
+        # product records with both identifiers and a bounded textual label.
+        label = node.get('_name')
+        if (isinstance(label, str) and len(label) <= 256 and
+                all(isinstance(node.get(k), str) and
+                    re.match(r'^0x[0-9a-fA-F]{4}(?:\s|$)', node[k])
+                    for k in ('vendor_id', 'product_id')) and
+                re.search(r'\bMTP\b|\bmedia transfer protocol\b', label, re.I)):
+            count += 1
+    return count
+
+
 def portable_inventory(osname):
+    if osname == 'Darwin':
+        # Fixed host query, no USB interface claims or protocol sessions.
+        raw = run(['/usr/sbin/system_profiler', '-json', 'SPUSBDataType'], 30)
+        count = mac_mtp_label_count(raw)
+        return portable('label_hints' if count is not None else 'unavailable',
+                        'macos_usb_product_labels', count)
     if osname == 'Linux':
         exe = shutil.which('udevadm')
         if not exe:
@@ -91,6 +134,8 @@ def collect(authorized, observed='unknown'):
                 android['connection'] = 'not_normal_authorized'
         elif adb_status == 'ok' and len(devices) > 1:
             android['connection'] = 'ambiguous'
+        elif adb_status == 'ok':
+            android['connection'] = 'no_recognized_device'
     # A technician observation is not an independent mode or security-state check.
     return {'schema': 'moobee.hardware.inventory.v1', 'os': osname,
             'authorization_attested': True, 'observed_screen': observed,
@@ -100,15 +145,47 @@ def collect(authorized, observed='unknown'):
             'device_modified': False, 'frp_status': 'not_determined'}
 
 
+def summary_text(report, lang='en'):
+    """Human-readable coarse host report, independent of JSON schema."""
+    if lang not in ('en', 'es'):
+        raise ValueError('Invalid language')
+    es = lang == 'es'
+    usb = report['usb']
+    portable_data = report['portable']
+    android = report['android']
+    not_available = 'No disponible' if es else 'Unavailable'
+    states = {
+        'unknown': ('Not assessed', 'No evaluado'),
+        'not_normal_authorized': ('Normal authorized connection not established', 'Conexión normal autorizada no establecida'),
+        'authorized_normal_connection': ('Normal authorized connection reported', 'Conexión normal autorizada indicada'),
+        'ambiguous': ('Multiple devices; ambiguous', 'Varios dispositivos; ambiguo'),
+        'no_recognized_device': ('No recognized device in listing', 'Sin dispositivo reconocido en el listado'),
+    }
+    connection = states.get(android['connection'], states['unknown'])[int(es)]
+    count = lambda x: str(x) if type(x) is int else not_available
+    return '\n'.join([
+        'Inventario de hardware (solo lectura)' if es else 'Hardware inventory (read-only)',
+        ('Dispositivos USB detectados: ' if es else 'Detected USB inventory entries: ') + count(usb['count']),
+        ('Indicadores de dispositivo portátil: ' if es else 'Portable-device hints: ') + count(portable_data['count']),
+        'Los indicadores no verifican una sesión MTP.' if es else 'Hints do not verify an MTP session.',
+        ('ADB: ' + connection),
+        ('Modelo indicado: ' if es else 'Reported model: ') + (android['model'] or not_available),
+        'Identidad y recuperación no verificadas.' if es else 'Identity and recovery not verified.',
+    ])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--authorized', action='store_true')
     parser.add_argument('--observed', choices=OBSERVATIONS, default='unknown',
                         help='Technician observation; normal_unlocked permits ADB device listing only')
+    parser.add_argument('--format', choices=('json','text'), default='json')
+    parser.add_argument('--lang', choices=('en','es'), default='en')
     args = parser.parse_args(argv)
     if not args.authorized:
         parser.error('Owner authorization required')
-    print(json.dumps(collect(args.authorized, args.observed), indent=2))
+    report = collect(args.authorized, args.observed)
+    print(summary_text(report, args.lang) if args.format == 'text' else json.dumps(report, indent=2))
     return 0
 
 
