@@ -1,4 +1,5 @@
 import React,{useRef,useState} from 'react';
+import {invoke,isTauri} from '@tauri-apps/api/core';
 import {inspectFrp,assessFrp,transition,exportSessions,CHECKS,ROUTES} from './frpSession.mjs';
 import {recoveryResources} from './guidance.mjs';
 const words={
@@ -7,19 +8,24 @@ const words={
 };
 export default function RecoveryDashboard({lang}){
  const w=words[lang], [auth,A]=useState(false),[evidence,E]=useState(null),[reference,R]=useState(''),[route,T]=useState('account'),[checks,C]=useState({}),[rows,S]=useState([]),[error,F]=useState(false);
- const generation=useRef(0), revision=useRef(0), active=rows.at(-1)?.status==='active';
+ const generation=useRef(0), revision=useRef(0), countGeneration=useRef(0), active=rows.at(-1)?.status==='active';
+ const [count,Count]=useState(null),[countState,CountState]=useState('idle');
+ const text=lang==='es'?{scan:'Contar USB en vivo',count:'Registros USB visibles',busy:'Analizando…',failed:'Recuento no disponible',host:'Solo recuento del equipo; no confirma identidad ni recuperación.',fresh:'Importe un nuevo análisis posterior v0.16.0 con hora de finalización. Reexportar el análisis anterior no es suficiente.',ready:'Hora del análisis posterior más reciente informada; confirme las comprobaciones.',legacy:'Informe anterior sin hora de análisis; solo puede servir como evidencia inicial.',timestamp:'Finalización del análisis (informada)'}:{scan:'Count live USB devices',count:'Visible USB records',busy:'Scanning…',failed:'Count unavailable',host:'Host-wide count only; not device identity or recovery verification.',fresh:'Import a new post-recovery v0.16.0 scan with its completion time. Re-exporting the earlier scan is insufficient.',ready:'Newer scan time reported; confirm the checklist.',legacy:'Legacy report without scan time; usable as initial evidence only.',timestamp:'Scan completion (reported)'};
+ const newer=active&&Number.isFinite(evidence?.scan_time)&&evidence.scan_time>rows.at(-1).baseline_time&&revision.current>rows.at(-1).baseline_epoch;
+ async function liveScan(){if(!auth||countState==='busy')return;const id=++countGeneration.current;Count(null);CountState('busy');try{if(!isTauri())throw Error();const n=await invoke('usb_count',{authorized:true});if(!Number.isSafeInteger(n)||n<0)throw Error();if(id===countGeneration.current){Count(n);CountState('ok');}}catch{if(id===countGeneration.current)CountState('error');}}
  const d=auth&&evidence?assessFrp(evidence,true,reference,route,checks):null;
- function authorize(value){++generation.current;A(value);E(null);C({});S([]);R('');T('account');F(false);}
+ function authorize(value){++generation.current;++countGeneration.current;Count(null);CountState('idle');A(value);E(null);C({});S([]);R('');T('account');F(false);}
  async function load(e){const f=e.target.files[0];e.target.value='';const id=++generation.current;E(null);C({});F(false);if(!f||!auth)return;try{if(f.size>1048576)throw Error();const result=inspectFrp(await f.text(),true);if(id===generation.current){revision.current++;E(result);}}catch{if(id===generation.current)F(true);}}
  function act(action){try{S(transition(rows,action,auth,evidence,route,reference,checks,revision.current));C({});F(false);}catch{F(true);}}
  const official=recoveryResources().find(x=>x.key===({account:'account',service:'samsungSupport',enterprise:'enterprise'})[route]);
  const label=v=>w.values[v]??v;
  return <div className="frp-workflow"><p>{w.notice}</p><label className="frp-check"><input type="checkbox" checked={auth} onChange={e=>authorize(e.target.checked)}/>{w.auth}</label>{auth&&<>
+ <button disabled={countState==='busy'} onClick={liveScan}>{text.scan}</button><p role="status">{countState==='ok'?`${text.count}: ${count}`:countState==='busy'?text.busy:countState==='error'?text.failed:''}</p><p>{text.host}</p>
  <div className="actions"><label>{w.load}<input type="file" accept=".json,application/json" onChange={load}/></label><label>{w.reference}<input value={reference} maxLength={20} onChange={e=>{R(e.target.value);C({});}}/></label><label>{w.route}<select value={route} disabled={active} onChange={e=>{T(e.target.value);C({});}}>{ROUTES.map((r,i)=><option key={r} value={r}>{w.routes[i]}</option>)}</select></label></div>
- {error&&<p role="alert">{w.error}</p>}{d?<><dl>{[d.detected_model??'unknown',d.connection,d.screen_observation,d.reference_model_comparison,d.recovery_outcome].map((v,i)=><React.Fragment key={i}><dt>{w.labels[i]}</dt><dd>{label(v)}</dd></React.Fragment>)}</dl><p>{w.meta}: {Object.values(d.metadata).map((v,i)=>`${w.fields[i]}: ${label(v)}`).join(' · ')}</p></>:<p>{w.empty}</p>}
+ {error&&<p role="alert">{w.error}</p>}{d?<><dl>{[d.detected_model??'unknown',d.connection,d.screen_observation,d.reference_model_comparison,d.recovery_outcome].map((v,i)=><React.Fragment key={i}><dt>{w.labels[i]}</dt><dd>{label(v)}</dd></React.Fragment>)}</dl><p>{w.meta}: {Object.values(d.metadata).map((v,i)=>`${w.fields[i]}: ${label(v)}`).join(' · ')}</p><p>{Number.isFinite(d.scan_time)?`${text.timestamp}: ${new Date(d.scan_time).toISOString()}`:text.legacy}</p></>:<p>{w.empty}</p>}
  <h3>{w.routes[ROUTES.indexOf(route)]}</h3><p>{w.steps[ROUTES.indexOf(route)]}</p><p>{w.official} <code className="frp-url">{official.url}</code></p>
- <button disabled={!d||active} onClick={()=>act('start')}>{w.start}</button>
- {active&&<div>{CHECKS.map((k,i)=><label className="frp-check" key={k}><input type="checkbox" checked={checks[k]===true} onChange={e=>C({...checks,[k]:e.target.checked})}/>{w.checks[i]}</label>)}<button disabled={!d} onClick={()=>act('finish')}>{w.finish}</button> <button onClick={()=>act('cancel')}>{w.cancel}</button></div>}
+ <button disabled={!d||active||!Number.isFinite(d.report_time)||d.detected_model!=='SM-A135U'||d.screen_observation!=='google_verification'||d.reference_model_comparison==='model_mismatch'} onClick={()=>act('start')}>{w.start}</button>
+ {active&&<div><p role="status">{newer?text.ready:text.fresh}</p>{CHECKS.map((k,i)=><label className="frp-check" key={k}><input type="checkbox" checked={checks[k]===true} onChange={e=>C({...checks,[k]:e.target.checked})}/>{w.checks[i]}</label>)}<button disabled={!d||!newer||d.recovery_outcome!=='technician_reported_setup_complete'} onClick={()=>act('finish')}>{w.finish}</button> <button onClick={()=>act('cancel')}>{w.cancel}</button></div>}
  <h3>{w.history}</h3><ul>{rows.map(r=><li key={r.id}>#{r.id} · {r.model} · {w.routes[ROUTES.indexOf(r.route)]} · {label(r.status)}</li>)}</ul>{rows.length>0&&<label>{w.export}<textarea readOnly rows={5} value={JSON.stringify(exportSessions(rows,auth),null,2)}/></label>}
  </>}</div>;
 }

@@ -38,3 +38,9 @@ class FrpTests(unittest.TestCase):
     def test_official_links(self):
         self.assertEqual(set(RESOURCES),{'account','protection','samsung','service','enterprise'})
         self.assertTrue(all(u.startswith('https://') for u in RESOURCES.values()))
+
+    def test_reference_mismatch_blocks_completion(self):
+        self.r['adb'][0]['state']='device'
+        self.r['technician_observation']='normal_setup_or_unlocked'
+        for ref in ('SM-A135F','invalid'):
+            self.assertEqual(assess(self.r,True,reference_model=ref,checks=dict.fromkeys(CHECKS,True))['recovery_outcome'],'pending')

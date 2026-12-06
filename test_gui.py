@@ -86,3 +86,15 @@ class GuiTests(unittest.TestCase):
         with patch('frp_panel.messagebox.showwarning') as warn:p.session_action('finish');warn.assert_called_once()
         a.scan_epoch+=1;p.session_action('finish');self.assertEqual(a.recovery_sessions.export(True)['sessions'][0]['status'],'completed')
         a.auth.set(False);self.assertEqual(a.recovery_sessions.export(True)['sessions'],[])
+
+    def test_export_retains_scan_time_and_revocation(self):
+        a=self.app
+        a.scan_completed_utc='2026-12-06T07:00:00+00:00'
+        first=a.diagnostic_report()
+        a.set_observation(1)
+        second=a.diagnostic_report()
+        self.assertEqual(first['scan_completed_utc'],second['scan_completed_utc'])
+        self.assertEqual(second['version'],'0.16.0')
+        a.auth.set(False)
+        self.assertIsNone(a.scan_completed_utc)
+        with self.assertRaises(ValueError):a.diagnostic_report()

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import json, queue, sqlite3, threading, tkinter as tk, webbrowser
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from engine import VERSION, LINKS, scan, report
@@ -10,7 +11,7 @@ from windows_support import WindowsHotplug, inspect_signature
 import os
 from frp_panel import FrpPanel
 from recovery_session import RecoverySessions
-APP_VERSION = "0.15.0"
+APP_VERSION = "0.16.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
@@ -43,11 +44,11 @@ class App(tk.Tk):
         super().__init__(); self.title('MooBeePhoneStudio '+APP_VERSION); self.geometry('1100x800'); self.minsize(800,650)
         self.lang=tk.StringVar(value='en'); self.model=tk.StringVar(value='Samsung Galaxy A13'); self.auth=tk.BooleanVar(value=False); self.observed=0; self.result=None; self.busy=False; self.failed=False
         self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=WindowsHotplug() if os.name == 'nt' else MacHotplug() if sys.platform == 'darwin' else LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0; self.usb_event_batches=0; self.poll_requests=0
-        self.scan_epoch=0; self.recovery_sessions=RecoverySessions(); self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
+        self.scan_epoch=0; self.scan_completed_utc=None; self.recovery_sessions=RecoverySessions(); self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
     def auth_changed(self, *_):
         self.auth_epoch += 1
         if not self.auth.get():
-            self.auto.set(False); self.pending_usb=False; self.result=None; self.failed=False; self.usb_event_batches=0; self.poll_requests=0
+            self.auto.set(False); self.pending_usb=False; self.result=None; self.scan_completed_utc=None; self.failed=False; self.usb_event_batches=0; self.poll_requests=0
             for tree in (self.usb,self.adb,self.unified,self.case_tree): tree.delete(*tree.get_children())
             self.hist.delete(*self.hist.get_children())
             self.recovery_sessions.clear(); self.frp_panel.clear()
@@ -177,7 +178,7 @@ class App(tk.Tk):
     def start(self):
         if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
         if self.busy: return
-        self.busy=True; self.failed=False; self.result=None; self.frp_panel.clear(); self.usb.delete(*self.usb.get_children()); self.adb.delete(*self.adb.get_children()); self.unified.delete(*self.unified.get_children()); self.btn.config(state='disabled'); self.refresh(); q=queue.Queue(); epoch=self.auth_epoch
+        self.busy=True; self.failed=False; self.result=None; self.scan_completed_utc=None; self.frp_panel.clear(); self.usb.delete(*self.usb.get_children()); self.adb.delete(*self.adb.get_children()); self.unified.delete(*self.unified.get_children()); self.btn.config(state='disabled'); self.refresh(); q=queue.Queue(); epoch=self.auth_epoch
         def work():
             try: q.put(scan())
             except Exception: q.put(None)
@@ -185,7 +186,9 @@ class App(tk.Tk):
             try: self.result=q.get_nowait()
             except queue.Empty: self.after(100,poll); return
             if not self.auth.get() or epoch!=self.auth_epoch: self.result=None
-            if self.result is not None: self.scan_epoch += 1
+            if self.result is not None:
+                self.scan_epoch += 1
+                self.scan_completed_utc=datetime.now(timezone.utc).isoformat()
             self.busy=False; self.failed=self.result is None and self.auth.get() and epoch==self.auth_epoch; self.btn.config(state='normal'); self.refresh()
         threading.Thread(target=work,daemon=True).start(); self.after(100,poll)
     def load_history(self):
@@ -208,6 +211,12 @@ class App(tk.Tk):
         try: self.history.clear()
         except (OSError, ValueError, sqlite3.Error): return messagebox.showerror('MooBee',self.e(9))
         self.load_history()
+    def diagnostic_report(self):
+        if not self.auth.get() or self.busy or self.result is None or not self.scan_completed_utc:
+            raise ValueError("Current authorized scan required")
+        return {**report(self.result,self.model.get(),OBS[self.observed],True),
+                "scan_completed_utc":self.scan_completed_utc,"version":APP_VERSION,"engine_version":VERSION,
+                "monitoring":{"native_available":self.hotplug.available,"event_batches":self.usb_event_batches,"poll_requests":self.poll_requests}}
     def export(self):
         if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
         if self.busy: return messagebox.showwarning('MooBee',self.t(33))
@@ -215,7 +224,8 @@ class App(tk.Tk):
         path=filedialog.asksaveasfilename(defaultextension='.json',filetypes=[('JSON','*.json')])
         if path:
             try:
-                with open(path,'w',encoding='utf-8') as file: json.dump({**report(self.result,self.model.get(),OBS[self.observed],True),"version":APP_VERSION,"engine_version":VERSION,"monitoring":{"native_available":self.hotplug.available,"event_batches":self.usb_event_batches,"poll_requests":self.poll_requests}},file,indent=2,ensure_ascii=False)
-            except OSError: return messagebox.showerror('MooBee',self.t(32))
+                data=self.diagnostic_report()
+                with open(path,'w',encoding='utf-8') as file: json.dump(data,file,indent=2,ensure_ascii=False)
+            except (OSError,ValueError): return messagebox.showerror('MooBee',self.t(32))
             messagebox.showinfo('MooBee',self.t(31))
 if __name__=='__main__': App().mainloop()

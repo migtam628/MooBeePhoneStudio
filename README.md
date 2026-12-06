@@ -1,3 +1,13 @@
+# v0.16.0 — FRP Recovery Phase 3
+
+- Python exports record `scan_completed_utc` at scan completion, not export time. Re-exporting a scan does not refresh that timestamp. Authorization revocation invalidates the scan.
+- Native FRP sessions require a timestamped initial report and a strictly newer reported scan completion timestamp plus a new import and technician checklist to complete. Legacy reports with `created_utc` may start a session, but cannot complete one. This is a consistency check, not cryptographic provenance or device identity proof.
+- Native FRP dashboard includes the existing authorized host-wide USB count (read-only; no device identifiers or pairing). It clears the result on authorization revocation and discards late responses.
+- Both assessments reject setup-complete claims when a supplied reference model is invalid or differs from the detected model. Firmware metadata remains format-only.
+- Official Google, Samsung, and enterprise recovery routes remain unchanged. No FRP bypass, account credentials, flashing, device modification, or direct FRP-state reads. Windows persistence stays session-only due to the outstanding rollback-journal ACL failure.
+
+Run `python3 app.py` or from `native/`, `npm install` then `npm run tauri -- dev`. For native completion import a newly scanned v0.16.0 Python report after official recovery.
+
 # MooBeePhoneStudio 0.15.0
 
 Owner-authorized FRP account recovery and mobile diagnostics. This is not an FRP bypass engine. It does not circumvent account verification, modify devices, flash firmware, install drivers, or collect passwords. A USB vendor match is not a device-model match or proof of FRP status. Official firmware recovery does not remove FRP.

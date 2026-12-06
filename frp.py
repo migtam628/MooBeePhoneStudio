@@ -51,6 +51,7 @@ def assess(report, authorized, *, reference_model='', route='account', checks=No
     if observation == 'google_verification':
         outcome = 'verification_observed'
     elif (model == TARGET and state == 'device' and observation == 'normal_setup_or_unlocked'
+          and match != 'model_mismatch' and (not reference_model or reference is not None)
           and all(checks.get(k) is True for k in CHECKS)):
         outcome = 'technician_reported_setup_complete'
     return {'schema': 'moobee.frp.assessment.v1', 'authorization_attested': True,
