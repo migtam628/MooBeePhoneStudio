@@ -1,0 +1,126 @@
+import json, queue, sqlite3, threading, tkinter as tk, webbrowser
+from tkinter import ttk, filedialog, messagebox
+from engine import VERSION, LINKS, scan, report
+from studio import History, inventory
+
+TEXT={
+'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
+'es': ['Recuperación de cuentas FRP y diagnóstico','Modelo declarado','Tengo autorización documentada del propietario','Buscar USB / ADB','Sin análisis','Buscando...','Inventario USB','ADB autorizado / firmware','Recuperación oficial y controladores','Recuperar cuenta de Google','Protección de Android','Controladores USB OEM','Controlador USB Samsung','Platform Tools','Soporte Samsung','Smart Switch','Guía de recuperación de emergencia','Ayuda FRP empresarial','Soporte Pixel','Soporte Motorola','Soporte Xiaomi','Soporte OnePlus','Exportar informe de diagnóstico','Confirme primero la autorización del propietario.','Análisis completo. Estado USB y ADB:','No se puede determinar FRP por USB o ADB. La recuperación oficial del software no elimina FRP.','Pantalla observada (manual)','Desconocida','Verificación de Google','Configuración normal / desbloqueado','Otra','Informe guardado.','Error de análisis','Análisis en curso','Idioma','El fabricante USB no confirma la identidad del teléfono. Un controlador OK no confirma acceso ADB.','Fabricante','VID:PID','Estado del controlador','Modelo','Conexión','Android','Compilación','Parche de seguridad','Banda base','Sideload/recuperación no permite acceso autorizado a la consola ADB. El firmware requiere ADB autorizado; no se adivinan los campos desconocidos.','Seleccione enlaces oficiales abajo. Sin instalación automática ni flasheo.','Solo informe; sin cambios al dispositivo.','Proveedor USB declarado']}
+STATUS={'en':{'ok':'OK','unknown':'Unknown','error':'Error','degraded':'Degraded','missing':'Missing','unavailable':'Unavailable','unsupported':'Unsupported','device':'Authorized','unauthorized':'Unauthorized','offline':'Offline','recovery':'Recovery','sideload':'Sideload','bootloader':'Bootloader','no permissions':'No permissions'},'es':{'ok':'OK','unknown':'Desconocido','error':'Error','degraded':'Degradado','missing':'No instalado','unavailable':'No disponible','unsupported':'No compatible','device':'Autorizado','unauthorized':'No autorizado','offline':'Sin conexión','recovery':'Recuperación','sideload':'Sideload','bootloader':'Bootloader','no permissions':'Sin permisos'}}
+OBS=['unknown','google_verification','normal_setup_or_unlocked','other']
+
+def scan_summary(result, lang):
+    """Report inventory counts separately from command status."""
+    usb, adb = len(result['usb']), len(result['adb'])
+    u = STATUS[lang].get(result['usb_status'], result['usb_status'])
+    a = STATUS[lang].get(result['adb_status'], result['adb_status'])
+    if lang == 'es':
+        text = f'USB: {u} ({usb} coincidencias de fabricantes) | ADB: {a} ({adb} registros)'
+        if not usb and result['usb_status'] == 'ok':
+            text += '. Inventario filtrado vacío; no demuestra ausencia de dispositivos USB.'
+    else:
+        text = f'USB: {u} ({usb} vendor matches) | ADB: {a} ({adb} records)'
+        if not usb and result['usb_status'] == 'ok':
+            text += '. Filtered inventory empty; this does not prove no USB devices are connected.'
+    return text
+
+EXTRA = {
+    'en': ['Unified inventory', 'Source', 'Evidence', 'Auto refresh (10 s polling)', 'Save scan to local history', 'History', 'Refresh history', 'Clear history', 'Clear all local history?', 'History unavailable', 'USB and ADB rows are independent observations, not paired devices.', 'UTC time', 'USB count', 'ADB count', 'ADB states', 'Recorded scan', 'Scan changed', 'Official drivers and recovery: open vendor pages; install only the signed OEM software on your host. Account verification remains required.'],
+    'es': ['Inventario unificado', 'Origen', 'Evidencia', 'Actualizar automáticamente (cada 10 s)', 'Guardar análisis en historial local', 'Historial', 'Actualizar historial', 'Borrar historial', '¿Borrar todo el historial local?', 'Historial no disponible', 'Los registros USB y ADB son observaciones independientes, no dispositivos emparejados.', 'Hora UTC', 'Cantidad USB', 'Cantidad ADB', 'Estados ADB', 'Análisis registrado', 'Cambio en análisis', 'Controladores y recuperación oficiales: abra las páginas del fabricante; instale solo software OEM firmado. La verificación de cuenta sigue siendo necesaria.']
+}
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__(); self.title('MooBeePhoneStudio '+VERSION); self.geometry('1100x800'); self.minsize(800,650)
+        self.lang=tk.StringVar(value='en'); self.model=tk.StringVar(value='Samsung Galaxy A13'); self.auth=tk.BooleanVar(value=False); self.observed=0; self.result=None; self.busy=False; self.failed=False
+        self.auto=tk.BooleanVar(value=False); self.history=History()
+        self.render(); self.after(10000,self.auto_tick)
+    def e(self,i): return EXTRA[self.lang.get()][i]
+    def auto_tick(self):
+        if self.auto.get() and self.auth.get() and not self.busy: self.start()
+        self.after(10000,self.auto_tick)
+    def t(self,i): return TEXT[self.lang.get()][i]
+    def status(self,s): return STATUS[self.lang.get()].get(s,s)
+    def render(self):
+        for w in self.winfo_children(): w.destroy()
+        f=ttk.Frame(self,padding=15); f.pack(fill='both',expand=True)
+        top=ttk.Frame(f); top.pack(fill='x'); ttk.Label(top,text=self.t(0),font=('TkDefaultFont',18,'bold')).pack(side='left'); ttk.Label(top,text=self.t(34)).pack(side='right'); c=ttk.Combobox(top,textvariable=self.lang,values=['en','es'],state='readonly',width=5); c.pack(side='right',padx=8); c.bind('<<ComboboxSelected>>',lambda _:self.render())
+        r=ttk.Frame(f); r.pack(fill='x',pady=8); ttk.Label(r,text=self.t(1)).pack(side='left'); ttk.Entry(r,textvariable=self.model).pack(side='left',fill='x',expand=True,padx=8); ttk.Checkbutton(f,text=self.t(2),variable=self.auth).pack(anchor='w')
+        r=ttk.Frame(f); r.pack(fill='x',pady=8); ttk.Label(r,text=self.t(26)).pack(side='left'); obs=ttk.Combobox(r,values=[self.t(i) for i in range(27,31)],state='readonly',width=32); obs.current(self.observed); obs.pack(side='left',padx=8); obs.bind('<<ComboboxSelected>>',lambda _:setattr(self,'observed',obs.current()))
+        self.btn=ttk.Button(r,text=self.t(3),command=self.start,state='disabled' if self.busy else 'normal'); self.btn.pack(side='right'); ttk.Checkbutton(f,text=self.e(3),variable=self.auto).pack(anchor='w')
+        self.msg=ttk.Label(f,wraplength=950); self.msg.pack(anchor='w'); tabs=ttk.Notebook(f); tabs.pack(fill='both',expand=True,pady=8)
+        vf=ttk.Frame(tabs,padding=10); hf=ttk.Frame(tabs,padding=10); uf=ttk.Frame(tabs,padding=10); af=ttk.Frame(tabs,padding=10); lf=ttk.Frame(tabs,padding=10); tabs.add(vf,text=self.e(0)); tabs.add(uf,text=self.t(6)); tabs.add(af,text=self.t(7)); tabs.add(lf,text=self.t(8)); tabs.add(hf,text=self.e(5))
+        self.unified=ttk.Treeview(vf,columns=('source','vendor','model','state','evidence'),show='headings')
+        for key,label in zip(('source','vendor','model','state','evidence'),(self.e(1),self.t(36),self.t(39)+' / '+self.t(37),self.t(40),self.e(2))):
+            self.unified.heading(key,text=label); self.unified.column(key,width=125)
+        self.unified.pack(fill='both',expand=True); ttk.Label(vf,text=self.e(10),wraplength=740).pack(anchor='w',pady=8)
+        self.hist=ttk.Treeview(hf,columns=('utc','usb','adb','states'),show='headings')
+        for key,i in zip(('utc','usb','adb','states'),(11,12,13,14)):
+            self.hist.heading(key,text=self.e(i)); self.hist.column(key,width=140)
+        self.hist.pack(fill='both',expand=True)
+        bar=ttk.Frame(hf); bar.pack(fill='x'); ttk.Button(bar,text=self.e(4),command=self.save_history).pack(side='left'); ttk.Button(bar,text=self.e(6),command=self.load_history).pack(side='left'); ttk.Button(bar,text=self.e(7),command=self.clear_history).pack(side='right')
+        self.usb=self.tree(uf,[36,48,37,38]); ttk.Label(uf,text=self.t(35),wraplength=750).pack(anchor='w',pady=8)
+        self.adb=self.tree(af,[36,39,40,41,42,43,44]); ttk.Label(af,text=self.t(45),wraplength=750).pack(anchor='w',pady=8)
+        ttk.Label(lf,text=self.e(17),wraplength=750).pack(anchor='w',pady=8); buttons=ttk.Frame(lf); buttons.pack(fill='x')
+        for i,k in enumerate(LINKS):
+            ttk.Button(buttons,text=self.t(i+9),command=lambda key=k:self.open_link(key)).grid(row=i//2,column=i%2,sticky='ew',padx=4,pady=4)
+        buttons.columnconfigure(0,weight=1); buttons.columnconfigure(1,weight=1)
+        ttk.Label(f,text=self.t(25),wraplength=900).pack(anchor='w',pady=8); ttk.Button(f,text=self.t(22),command=self.export).pack(anchor='e'); self.refresh()
+    def tree(self,parent,indices):
+        tree=ttk.Treeview(parent,columns=[str(i) for i in indices],show='headings',height=8)
+        for i in indices: tree.heading(str(i),text=self.t(i)); tree.column(str(i),width=110,minwidth=65)
+        tree.pack(fill='both',expand=True); return tree
+    def open_link(self,key):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
+        webbrowser.open(LINKS[key])
+    def refresh(self):
+        self.msg.config(text=self.t(5) if self.busy else self.t(32) if self.failed else self.t(4) if self.result is None else scan_summary(self.result,self.lang.get()))
+        if self.result:
+            for tree in (self.usb,self.adb,self.unified): tree.delete(*tree.get_children())
+            for source,vendor,model,state,evidence in inventory(self.result):
+                ev = {'en':{'descriptor':'USB descriptor','vendor_id':'USB vendor ID','adb':'ADB'},'es':{'descriptor':'Descriptor USB','vendor_id':'ID de proveedor USB','adb':'ADB'}}[self.lang.get()][evidence]
+                self.unified.insert('', 'end',values=(source,self.status(vendor),self.status(model),self.status(state),ev))
+            for d in self.result['usb']: self.usb.insert('', 'end',values=(d['manufacturer'],d.get('descriptor_vendor',self.t(27)),d['vid']+':'+d['pid'],self.status(d['driver_health'])))
+            for d in self.result['adb']: self.adb.insert('', 'end',values=tuple(self.status(d.get(k,'unknown')) if k=='state' else d.get(k,self.t(27)) for k in ('manufacturer','model','state','android','build','patch','baseband')))
+    def start(self):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
+        if self.busy: return
+        self.busy=True; self.failed=False; self.result=None; self.usb.delete(*self.usb.get_children()); self.adb.delete(*self.adb.get_children()); self.unified.delete(*self.unified.get_children()); self.btn.config(state='disabled'); self.refresh(); q=queue.Queue()
+        def work():
+            try: q.put(scan())
+            except Exception: q.put(None)
+        def poll():
+            try: self.result=q.get_nowait()
+            except queue.Empty: self.after(100,poll); return
+            if not self.auth.get(): self.result=None
+            self.busy=False; self.failed=self.result is None; self.btn.config(state='normal'); self.refresh()
+        threading.Thread(target=work,daemon=True).start(); self.after(100,poll)
+    def load_history(self):
+        try:
+            rows=self.history.recent()
+        except (OSError, ValueError, sqlite3.Error):
+            return messagebox.showerror('MooBee',self.e(9))
+        self.hist.delete(*self.hist.get_children())
+        for utc,item in rows: self.hist.insert('', 'end',values=(utc,item['usb_count'],item['adb_count'],', '.join(self.status(x) for x in item['states'])))
+    def save_history(self):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
+        if self.busy or self.result is None: return messagebox.showwarning('MooBee',self.t(33) if self.busy else self.t(4))
+        try: self.history.save(self.result,True)
+        except (OSError, ValueError, sqlite3.Error): return messagebox.showerror('MooBee',self.e(9))
+        self.load_history()
+    def clear_history(self):
+        if not messagebox.askyesno('MooBee',self.e(8)): return
+        try: self.history.clear()
+        except (OSError, ValueError, sqlite3.Error): return messagebox.showerror('MooBee',self.e(9))
+        self.load_history()
+    def export(self):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
+        if self.busy: return messagebox.showwarning('MooBee',self.t(33))
+        if self.result is None: return messagebox.showwarning('MooBee',self.t(4))
+        path=filedialog.asksaveasfilename(defaultextension='.json',filetypes=[('JSON','*.json')])
+        if path:
+            try:
+                with open(path,'w',encoding='utf-8') as file: json.dump(report(self.result,self.model.get(),OBS[self.observed],True),file,indent=2,ensure_ascii=False)
+            except OSError: return messagebox.showerror('MooBee',self.t(32))
+            messagebox.showinfo('MooBee',self.t(31))
+if __name__=='__main__': App().mainloop()
