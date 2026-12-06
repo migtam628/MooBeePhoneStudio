@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import uuid
 
 STATES = ('device', 'unauthorized', 'offline', 'recovery', 'sideload', 'bootloader', 'no permissions')
 SCAN_STATES = ('ok', 'missing', 'unavailable', 'unsupported')
@@ -33,10 +34,20 @@ def summary(result):
 
 
 class History:
-    def __init__(self, directory=None):
+    def __init__(self, directory=None, session_only=False):
+        self.session_only = session_only or os.name == 'nt'
+        self.anchor = None
+        self.uri = 'file:mps-' + uuid.uuid4().hex + '?mode=memory&cache=shared'
         self.directory = Path(directory) if directory is not None else Path.home() / '.moobee-phone-studio'
 
     def _connect(self):
+        if self.session_only:
+            if self.anchor is None:
+                self.anchor = sqlite3.connect(self.uri, uri=True)
+            conn = sqlite3.connect(self.uri, uri=True)
+            conn.execute("PRAGMA temp_store=MEMORY")
+            conn.execute('CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, utc TEXT NOT NULL, summary TEXT NOT NULL)')
+            return conn
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.directory.is_symlink() or not self.directory.is_dir():
             raise OSError('Invalid history directory')
@@ -53,6 +64,11 @@ class History:
         conn = sqlite3.connect(path, timeout=3)
         conn.execute('CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, utc TEXT NOT NULL, summary TEXT NOT NULL)')
         return conn
+
+    def close(self):
+        if self.anchor is not None:
+            self.anchor.close()
+            self.anchor = None
 
     def save(self, result, authorized):
         if not authorized:

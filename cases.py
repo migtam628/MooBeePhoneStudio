@@ -11,15 +11,16 @@ from studio import History, summary
 
 
 class Cases:
-    def __init__(self, directory=None):
-        self.history = History(directory)
+    def __init__(self, directory=None, session_only=False):
+        self.history = History(directory, session_only)
 
     def connect(self):
-        if os.name == 'nt':
-            raise PermissionError('Persistent cases require verified Windows ACL support')
         conn = self.history._connect()
         conn.execute('CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, utc TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT NOT NULL)')
         return conn
+
+    def close(self):
+        self.history.close()
 
     def create(self, report):
         review(report)
@@ -64,6 +65,8 @@ def main():
     p.add_argument('value', nargs='?')
     p.add_argument('--authorized', action='store_true')
     a = p.parse_args()
+    if os.name == 'nt':
+        p.exit(2, 'Windows cases are session-only in the desktop UI.\n')
     store = Cases()
     try:
         if a.action == 'create':

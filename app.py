@@ -4,7 +4,9 @@ from engine import VERSION, LINKS, scan, report
 from studio import History, inventory
 from cases import Cases
 from hotplug import LinuxHotplug
-APP_VERSION = "0.6.0"
+from windows_support import WindowsHotplug, inspect_signature
+import os
+APP_VERSION = "0.7.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],
@@ -36,16 +38,17 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('MooBeePhoneStudio '+APP_VERSION); self.geometry('1100x800'); self.minsize(800,650)
         self.lang=tk.StringVar(value='en'); self.model=tk.StringVar(value='Samsung Galaxy A13'); self.auth=tk.BooleanVar(value=False); self.observed=0; self.result=None; self.busy=False; self.failed=False
-        self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0
+        self.auto=tk.BooleanVar(value=False); self.history=History(); self.cases=Cases(); self.hotplug=WindowsHotplug() if os.name == 'nt' else LinuxHotplug(); self.pending_usb=False; self.auth_epoch=0
         self.render(); self.auth.trace_add("write", self.auth_changed); self.after(10000,self.auto_tick); self.after(500,self.event_tick); self.protocol("WM_DELETE_WINDOW", self.close_app)
     def auth_changed(self, *_):
         self.auth_epoch += 1
         if not self.auth.get():
             self.auto.set(False); self.pending_usb=False; self.result=None; self.failed=False
             for tree in (self.usb,self.adb,self.unified,self.case_tree): tree.delete(*tree.get_children())
+            self.hist.delete(*self.hist.get_children())
             self.refresh()
     def close_app(self):
-        self.hotplug.close(); self.destroy()
+        self.hotplug.close(); self.history.close(); self.cases.close(); self.destroy()
     def event_tick(self):
         changed = self.hotplug.drain()
         self.auto_btn.config(text=self.e(3)+" — "+self.case_text(12 if self.hotplug.available else 13))
@@ -96,6 +99,8 @@ class App(tk.Tk):
             self.case_tree.heading(key,text=label); self.case_tree.column(key,width=width)
         self.case_tree.pack(fill="both",expand=True)
         ttk.Label(cf,text=self.case_text(11),wraplength=740).pack(anchor="w")
+        if self.cases.history.session_only:
+            ttk.Label(cf,text=self.session_note(),wraplength=740).pack(anchor="w")
         cb=ttk.Frame(cf); cb.pack(fill="x")
         for i,action in enumerate(("create","list","close","delete"),3):
             ttk.Button(cb,text=self.case_text(i),command=lambda a=action:self.case_action(a)).pack(side="left")
@@ -107,14 +112,38 @@ class App(tk.Tk):
         for key,i in zip(('utc','usb','adb','states'),(11,12,13,14)):
             self.hist.heading(key,text=self.e(i)); self.hist.column(key,width=140)
         self.hist.pack(fill='both',expand=True)
+        if self.history.session_only:
+            ttk.Label(hf,text=self.session_note(),wraplength=740).pack(anchor='w')
         bar=ttk.Frame(hf); bar.pack(fill='x'); ttk.Button(bar,text=self.e(4),command=self.save_history).pack(side='left'); ttk.Button(bar,text=self.e(6),command=self.load_history).pack(side='left'); ttk.Button(bar,text=self.e(7),command=self.clear_history).pack(side='right')
         self.usb=self.tree(uf,[36,48,37,38]); ttk.Label(uf,text=self.t(35),wraplength=750).pack(anchor='w',pady=8)
         self.adb=self.tree(af,[36,39,40,41,42,43,44]); ttk.Label(af,text=self.t(45),wraplength=750).pack(anchor='w',pady=8)
-        ttk.Label(lf,text=self.e(17),wraplength=750).pack(anchor='w',pady=8); buttons=ttk.Frame(lf); buttons.pack(fill='x')
+        ttk.Label(lf,text=self.e(17),wraplength=750).pack(anchor='w',pady=8)
+        guide = ('Recovery checklist: verify ownership; use the previously associated Google account or official account recovery; if unresolved, contact the OEM with proof of purchase. Never reset solely to test FRP.' if self.lang.get()=='en' else 'Lista de recuperación: verifique la propiedad; use la cuenta Google asociada previamente o la recuperación oficial; si no se resuelve, contacte al fabricante con comprobante de compra. No restablezca solo para probar FRP.')
+        ttk.Label(lf,text=guide,wraplength=750).pack(anchor='w',pady=4)
+        buttons=ttk.Frame(lf); buttons.pack(fill='x')
         for i,k in enumerate(LINKS):
             ttk.Button(buttons,text=self.t(i+9),command=lambda key=k:self.open_link(key)).grid(row=i//2,column=i%2,sticky='ew',padx=4,pady=4)
         buttons.columnconfigure(0,weight=1); buttons.columnconfigure(1,weight=1)
+        if os.name == 'nt':
+            ttk.Button(lf,text='Inspect package signature' if self.lang.get()=='en' else 'Revisar firma del paquete',command=self.signature_action).pack(anchor='w')
         ttk.Label(f,text=self.t(25),wraplength=900).pack(anchor='w',pady=8); ttk.Button(f,text=self.t(22),command=self.export).pack(anchor='e'); self.refresh()
+    def session_note(self):
+        return 'Session only: records are lost when the app closes.' if self.lang.get()=='en' else 'Solo sesión: los registros se pierden al cerrar.'
+    def signature_action(self):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
+        path=filedialog.askopenfilename(filetypes=[('Windows packages','*.exe *.msi *.cat')])
+        if not path: return
+        epoch=self.auth_epoch; q=queue.Queue()
+        def worker():
+            try: q.put(inspect_signature(path))
+            except Exception: q.put(None)
+        def poll():
+            try: value=q.get_nowait()
+            except queue.Empty: self.after(100,poll); return
+            if epoch!=self.auth_epoch or not self.auth.get(): return
+            note='Signature status only; OEM identity not verified. No installation.' if self.lang.get()=='en' else 'Solo estado de firma; identidad OEM no verificada. Sin instalación.'
+            messagebox.showinfo('MooBee',note+'\n'+(json.dumps(value,ensure_ascii=False) if value else self.t(32)))
+        threading.Thread(target=worker,daemon=True).start(); self.after(100,poll)
     def tree(self,parent,indices):
         tree=ttk.Treeview(parent,columns=[str(i) for i in indices],show='headings',height=8)
         for i in indices: tree.heading(str(i),text=self.t(i)); tree.column(str(i),width=110,minwidth=65)
@@ -145,6 +174,7 @@ class App(tk.Tk):
             self.busy=False; self.failed=self.result is None and self.auth.get() and epoch==self.auth_epoch; self.btn.config(state='normal'); self.refresh()
         threading.Thread(target=work,daemon=True).start(); self.after(100,poll)
     def load_history(self):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
         try:
             rows=self.history.recent()
         except (OSError, ValueError, sqlite3.Error):
@@ -158,6 +188,7 @@ class App(tk.Tk):
         except (OSError, ValueError, sqlite3.Error): return messagebox.showerror('MooBee',self.e(9))
         self.load_history()
     def clear_history(self):
+        if not self.auth.get(): return messagebox.showwarning('MooBee',self.t(23))
         if not messagebox.askyesno('MooBee',self.e(8)): return
         try: self.history.clear()
         except (OSError, ValueError, sqlite3.Error): return messagebox.showerror('MooBee',self.e(9))

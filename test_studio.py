@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,7 @@ class StudioTests(unittest.TestCase):
             for _ in range(102): h.save(sample(), True)
             self.assertEqual(len(h.recent()), 100)
 
+    @unittest.skipIf(os.name == "nt", "Windows storage is session-only")
     def test_reject_symlink(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d); target = base / 'target'; target.mkdir()
