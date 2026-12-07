@@ -1,5 +1,6 @@
 """Launch the primary native workspace, or explicitly select legacy diagnostics."""
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,7 +23,10 @@ def main():
     args = parser.parse_args()
     try:
         cmd, cwd = command(Path(__file__).resolve().parent, args.legacy)
-        return subprocess.call(cmd, cwd=cwd)
+        env = os.environ.copy()
+        if not args.legacy:
+            env['MOOBEE_PYTHON'] = str(Path(sys.executable).resolve())
+        return subprocess.call(cmd, cwd=cwd, env=env)
     except (RuntimeError, OSError) as error:
         print(error, file=sys.stderr)
         return 1

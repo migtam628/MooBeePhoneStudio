@@ -1,0 +1,120 @@
+"""Fixed read-only diagnostics for a normally unlocked, authorized USB phone."""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+
+import moobee_android_health as health
+
+PROPERTIES = {
+    'manufacturer': 'ro.product.manufacturer',
+    'model': 'ro.product.model',
+    'android_version': 'ro.build.version.release',
+    'security_patch': 'ro.build.version.security_patch',
+    'build_id': 'ro.build.id',
+    'baseband': 'gsm.version.baseband',
+}
+ERRORS = (OSError, subprocess.SubprocessError, UnicodeError, ValueError)
+PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+')
+
+
+def selected_usb(text):
+    rows = [line.split() for line in text.splitlines()
+            if line.strip() and not line.startswith(('List of devices', '*'))]
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    if len(row) < 3 or row[1] != 'device' or not re.fullmatch(r'[A-Za-z0-9._-]{1,128}', row[0]):
+        return None
+    if not any(x.startswith('usb:') and len(x)>4 for x in row[2:]):
+        return None
+    return row[0]
+
+
+def inspect(adb, confirmed, runner=health.run):
+    report = {'schema': 'moobee.android.service.v1', 'status': 'not_started',
+              'authorization_attested': confirmed is True, 'health': None,
+              'metadata': {}, 'apps': None, 'device_modified': False,
+              'frp_status': 'not_determined'}
+    if confirmed is not True:
+        report['status'] = 'normal_unlocked_authorization_required'
+        return report
+    if not adb:
+        report['status'] = 'adb_not_installed'
+        return report
+    try:
+        listing = runner(adb, 'devices', '-l')
+        serial = selected_usb(listing)
+        if not serial:
+            report['status'] = 'authorized_usb_connection_required'
+            return report
+    except ERRORS:
+        report['status'] = 'diagnostic_failed'
+        return report
+
+    # Pin all queries to the same selected USB record; never accept a UI command.
+    changed = False
+
+    def pinned(executable, *args):
+        nonlocal changed
+        if changed:
+            raise ValueError('device changed')
+        if executable != adb:
+            raise ValueError('executable')
+        current = runner(adb, 'devices', '-l')
+        if selected_usb(current) != serial:
+            changed = True
+            raise ValueError('device changed')
+        if args == ('devices', '-l'):
+            return current
+        if args[:3] != ('-s', serial, 'shell'):
+            raise ValueError('scope')
+        allowed = [('dumpsys', 'battery'), ('df', '-k', '/data'), ('df', '-k'),
+                   ('pm', 'list', 'packages', '-3')]
+        allowed += [('getprop', prop) for prop in PROPERTIES.values()]
+        if args[3:] not in allowed:
+            raise ValueError('operation')
+        return runner(adb, *args)
+
+    try:
+        report['health'] = health.inspect(adb, True, pinned)
+        for key, prop in PROPERTIES.items():
+            try:
+                value = pinned(adb, '-s', serial, 'shell', 'getprop', prop).strip()
+                if value and len(value) <= 256 and all(c.isprintable() for c in value):
+                    report['metadata'][key] = value
+            except ERRORS:
+                continue
+        try:
+            raw = pinned(adb, '-s', serial, 'shell', 'pm', 'list', 'packages', '-3')
+            lines = [line for line in raw.splitlines() if line.strip()]
+            rows = [line.removeprefix('package:') for line in lines]
+            if all(line.startswith('package:') for line in lines) and len(rows) <= 2000 and all(len(x)<=255 and PACKAGE.fullmatch(x) for x in rows):
+                report['apps'] = sorted(set(rows))
+        except ERRORS:
+            pass
+        if changed or selected_usb(runner(adb, 'devices', '-l')) != serial:
+            raise ValueError('device changed')
+    except ERRORS:
+        report.update(status='device_changed_or_failed', health=None, metadata={}, apps=None)
+        return report
+    complete = report['health']['status'] == 'ok' and len(report['metadata']) == len(PROPERTIES) and report['apps'] is not None
+    any_result = report['health']['status'] in ('ok', 'partial') or bool(report['metadata']) or report['apps'] is not None
+    report['status'] = 'ok' if complete else 'partial' if any_result else 'diagnostic_failed'
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--authorized-unlocked', action='store_true',
+                        help='Confirm normal unlocked use, owner permission and existing USB debugging approval')
+    args = parser.parse_args()
+    report = inspect(shutil.which('adb'), args.authorized_unlocked)
+    print(json.dumps(report, ensure_ascii=True))
+    return 0 if report['status'] == 'ok' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

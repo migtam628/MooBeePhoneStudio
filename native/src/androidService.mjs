@@ -1,0 +1,18 @@
+const fields = ['manufacturer','model','android_version','security_patch','build_id','baseband'];
+const statuses = ['ok','partial','diagnostic_failed','device_changed_or_failed','normal_unlocked_authorization_required','adb_not_installed','authorized_usb_connection_required'];
+const validInt = (x,min,max) => Number.isSafeInteger(x)&&x>=min&&x<=max;
+export function parseService(raw){
+ if(typeof raw!=='string'||raw.length>1048576)throw Error('size');
+ const r=JSON.parse(raw);
+ if(!r||r.schema!=='moobee.android.service.v1'||r.authorization_attested!==true||r.device_modified!==false||r.frp_status!=='not_determined'||!statuses.includes(r.status))throw Error('report');
+ if(!r.metadata||typeof r.metadata!=='object'||Array.isArray(r.metadata))throw Error('metadata');
+ const metadata={};for(const k of fields){const v=r.metadata[k];if(v!==undefined){if(typeof v!=='string'||v.length>256||/[\x00-\x1f\x7f]/.test(v))throw Error('metadata');metadata[k]=v;}}
+ const apps=r.apps;if(apps!==null&&(!Array.isArray(apps)||apps.length>2000||apps.some(x=>typeof x!=='string'||x.length>255||!/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$/.test(x))))throw Error('apps');
+ let battery=null,storage=null;
+ if(r.health!==null){const h=r.health;if(!h||h.schema!=='moobee.android.health.v1'||h.device_modified!==false||h.frp_status!=='not_determined')throw Error('health');
+ if(h.battery_status==='ok'){const b=h.battery;if(!b||!validInt(b.level_percent,0,100))throw Error('battery');battery={level_percent:b.level_percent,temperature_c:Number.isFinite(b.temperature_c)?b.temperature_c:null,voltage_mv:validInt(b.voltage_mv,0,20000)?b.voltage_mv:null,health_code:validInt(b.health_code,1,7)?b.health_code:null,status_code:validInt(b.status_code,1,5)?b.status_code:null};}
+ if(h.storage_status==='ok'){const s=h.storage;if(!s||!validInt(s.total_bytes,1,Number.MAX_SAFE_INTEGER)||!validInt(s.used_bytes,0,s.total_bytes)||!validInt(s.available_bytes,0,s.total_bytes)||s.used_bytes+s.available_bytes>s.total_bytes)throw Error('storage');storage={total_bytes:s.total_bytes,used_bytes:s.used_bytes,available_bytes:s.available_bytes};}}
+ if(!['ok','partial'].includes(r.status)&&(battery||storage||apps!==null||Object.keys(metadata).length))throw Error('inconsistent');
+ if(r.status==='ok'&&(!battery||!storage||apps===null||Object.keys(metadata).length!==fields.length))throw Error('incomplete');
+ return {status:r.status,metadata,battery,storage,apps};
+}

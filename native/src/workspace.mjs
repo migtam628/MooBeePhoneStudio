@@ -1,7 +1,7 @@
 import {review} from './report.mjs';
 import {reviewHardware} from './hardwareReport.mjs';
 
-export const pages = Object.freeze(['home','host','report','recovery','cases','drivers']);
+export const pages = Object.freeze(['home','host','android','report','recovery','cases','drivers']);
 export function reviewEvidence(raw) {
   if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > 1048576) throw Error('size');
   const value = JSON.parse(raw);
