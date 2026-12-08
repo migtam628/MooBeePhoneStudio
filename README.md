@@ -296,8 +296,12 @@ Run `python3 launch.py --check` for a non-installing prerequisite check. The lau
 
 The normal source launcher is unchanged. For unsigned installer candidates, install the platform build prerequisites, Python 3.12, `PyInstaller==6.22.3`, and native npm dependencies, then run `python build_distribution.py`. The builder packages a fixed read-only Python worker using PyInstaller onedir, smoke-tests it with an empty PATH and packages DMG (Apple Silicon CI), MSI/NSIS, or AppImage/DEB on the matching OS. The packaged Rust feature resolves only the bundled worker path, not `MOOBEE_PYTHON`. ADB is not included: install official Android Platform Tools and ensure ADB is visible in the GUI process environment. No network download or arbitrary command interface at runtime. Portable backups are still required; profile migration is not verified. No signing, notarization or installed-app runtime acceptance is claimed. To repeat a packaging build, remove only the generated `native/src-tauri/runtime/worker` directory first. Packaged worker subprocess cleanup and resource executability need physical validation. Valid partial/no-device diagnostic reports now return through the native bridge rather than being discarded as process errors.
 
-### v0.34.0 distribution verification
+### v0.35.0 distribution verification
 
 Distribution npm installation now runs in `native/` on every OS. Package verification extracts each installer into a temporary directory and runs the exact packaged diagnostic worker in a no-ADB smoke environment. DMG mounting is read-only; MSI uses administrative extraction and NSIS uses 7-Zip extraction, not installation. These checks do not establish installed GUI or physical-device acceptance. SHA256SUMS.txt lists candidate installer hashes, not signatures.
 
 Packaged GUI ADB lookup is limited to conventional SDK and system locations, not arbitrary PATH entries, downloads or renderer-provided executable paths. Install official Android Platform Tools in the conventional SDK folder (macOS `~/Library/Android/sdk/platform-tools`, Linux `~/Android/Sdk/platform-tools`, Windows `%USERPROFILE%/AppData/Local/Android/Sdk/platform-tools`), or a supported Unix system binary directory. Only normally unlocked, already-authorized USB devices are eligible for the existing read-only queries.
+
+### v0.35.0 distribution acceptance
+
+The macOS verifier checks the mounted DMG rather than the intermediate .app, which Tauri may remove after bundling. It checks the expected application identifier and bundle layout and runs the bundled worker. See `PHYSICAL_ACCEPTANCE.md` for the consolidated acceptance procedure. A successful installer smoke test does not prove GUI or physical hardware operation.

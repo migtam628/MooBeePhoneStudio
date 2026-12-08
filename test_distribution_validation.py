@@ -1,12 +1,13 @@
 import hashlib
 import os
+import plistlib
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from build_distribution import ARTIFACTS
-from distribution_validation import installer_paths, smoke_extracted, write_checksums
+from distribution_validation import installer_paths, smoke_extracted, write_checksums, verify_installer
 import packaged_worker
 
 
@@ -53,3 +54,30 @@ class DistributionValidationTests(unittest.TestCase):
         self.assertEqual(packaged_worker.adb_candidates('darwin',home)[0],home/'Library/Android/sdk/platform-tools/adb')
         self.assertEqual(packaged_worker.adb_candidates('win32',home),(home/'AppData/Local/Android/Sdk/platform-tools/adb.exe',))
         self.assertEqual(packaged_worker.adb_candidates('unknown',home),())
+
+    def test_mounted_dmg_bundle_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            contents = root/'MooBeePhoneStudio.app/Contents'
+            app = contents/'MacOS/moobee-phone-studio'
+            worker = contents/'Resources/runtime/worker/moobee-worker'
+            for exe in (app, worker):
+                exe.parent.mkdir(parents=True); exe.write_bytes(b'fixture'); exe.chmod(0o700)
+            plist = contents/'Info.plist'
+            info = {'CFBundleIdentifier': 'com.moobee.phonestudio', 'CFBundleExecutable': app.name}
+            plist.write_bytes(plistlib.dumps(info))
+            calls = []
+            smoke_extracted(root, 'darwin', calls.append)
+            self.assertEqual(calls, [worker.resolve()])
+            info['CFBundleExecutable'] = '../outside'
+            plist.write_bytes(plistlib.dumps(info))
+            with self.assertRaises(RuntimeError): smoke_extracted(root, 'darwin', calls.append)
+
+    def test_dmg_detaches_on_failed_smoke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dmg = Path(tmp)/'candidate.dmg'; dmg.write_bytes(b'fixture')
+            with patch('distribution_validation.run') as command, patch('distribution_validation.smoke_extracted', side_effect=RuntimeError('fixture')):
+                with self.assertRaisesRegex(RuntimeError, 'fixture'):
+                    verify_installer(dmg, 'darwin', None)
+                self.assertEqual(command.call_args_list[0].args[0][:2], ['hdiutil','attach'])
+                self.assertEqual(command.call_args_list[-1].args[0][:2], ['hdiutil','detach'])

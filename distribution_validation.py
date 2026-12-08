@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +23,27 @@ def run(args, **kwargs):
 
 
 def smoke_extracted(root, platform, smoke):
+    if platform == 'darwin':
+        # Check the layout of the app on the mounted DMG itself. The bundle
+        # executable name is declared in Info.plist and must be a basename.
+        bundle = root / 'MooBeePhoneStudio.app'
+        contents = bundle / 'Contents'
+        with (contents / 'Info.plist').open('rb') as f:
+            info = plistlib.load(f)
+        name = info.get('CFBundleExecutable')
+        if (info.get('CFBundleIdentifier') != 'com.moobee.phonestudio'
+                or not isinstance(name, str) or name in ('', '.', '..')
+                or '/' in name or '\\' in name):
+            raise RuntimeError('Unexpected macOS bundle metadata')
+        app = contents / 'MacOS' / name
+        worker = contents / 'Resources' / 'runtime' / 'worker' / 'moobee-worker'
+        for executable in (app, worker):
+            if (not executable.is_file() or not os.access(executable, os.X_OK)
+                    or not executable.resolve().is_relative_to(bundle.resolve())
+                    or not executable.resolve().is_relative_to(root.resolve())):
+                raise RuntimeError('Invalid macOS app or worker executable')
+        smoke(worker.resolve())
+        return
     worker_name = 'moobee-worker.exe' if platform == 'win32' else 'moobee-worker'
     app_name = 'moobee-phone-studio.exe' if platform == 'win32' else 'moobee-phone-studio'
     workers = [p for p in root.rglob(worker_name) if p.is_file() and p.parent.name == 'worker' and p.parent.parent.name == 'runtime']

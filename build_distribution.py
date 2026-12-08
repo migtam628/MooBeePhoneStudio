@@ -42,18 +42,12 @@ def smoke_worker(executable):
 
 
 def verify_bundles(bundle, platform):
-    for pattern in ARTIFACTS[platform]:
-        paths = [p for p in bundle.glob(pattern) if p.is_file() and p.stat().st_size > 0]
-        if not paths:
-            raise RuntimeError('Expected installer not created: ' + pattern)
-        for path in paths:
-            print('Installer candidate:', path, path.stat().st_size, 'bytes')
-    if platform == 'darwin':
-        apps = list((bundle/'macos').glob('*.app'))
-        if len(apps) != 1:
-            raise RuntimeError('Expected exactly one macOS application bundle')
-        worker = apps[0]/'Contents'/'Resources'/'runtime'/'worker'/worker_name(platform)
-        smoke_worker(worker)
+    # Tauri may remove the intermediate .app after building the DMG.
+    # Validate the actual installer(s); verify_installer mounts/extracts them.
+    paths = installer_paths(bundle, platform, ARTIFACTS)
+    for path in paths:
+        print('Installer candidate:', path, path.stat().st_size, 'bytes')
+    return paths
 
 
 def main(argv=None):
@@ -87,8 +81,7 @@ def main(argv=None):
         subprocess.run([npm, 'run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.distribution.conf.json',
                         '--features', 'bundled-worker', '--bundles', TARGETS[sys.platform]], cwd=NATIVE, env=env, check=True)
         bundle = TAURI/'target'/'release'/'bundle'
-        verify_bundles(bundle, sys.platform)
-        paths = installer_paths(bundle, sys.platform, ARTIFACTS)
+        paths = verify_bundles(bundle, sys.platform)
         for path in paths:
             verify_installer(path, sys.platform, smoke_worker)
         write_checksums(bundle, paths)

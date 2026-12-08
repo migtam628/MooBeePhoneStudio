@@ -49,3 +49,14 @@ class PackagedWorkerTests(unittest.TestCase):
             (root/'nsis').mkdir()
             (root/'nsis'/'candidate.exe').write_bytes(b'fixture')
             build_distribution.verify_bundles(root,'win32')
+
+    def test_dmg_only_output_does_not_require_intermediate_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'dmg').mkdir()
+            dmg = root/'dmg'/'candidate.dmg'
+            dmg.write_bytes(b'fixture')
+            with patch('build_distribution.smoke_worker') as smoke:
+                self.assertEqual(build_distribution.verify_bundles(root, 'darwin'), [dmg])
+                smoke.assert_not_called()
+            self.assertFalse((root/'macos').exists())
