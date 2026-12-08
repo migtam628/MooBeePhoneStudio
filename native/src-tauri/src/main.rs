@@ -86,50 +86,64 @@ async fn android_service(authorized: bool, job_id: String) -> Result<String, &'s
         cmd.args(["-I", "-c", SERVICE_BOOTSTRAP,
             include_str!("../../../moobee_android_health.py"),
             include_str!("../../../android_service.py")]);
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        let mut child = cmd.spawn().map_err(|_| "service_unavailable")?;
-        let mut input = child.stdin.take();
-        let stdout = child.stdout.take().expect("piped stdout");
-        let reader = std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            stdout.take(1_048_577).read_to_end(&mut bytes).map(|_| bytes)
-        });
-        let start = Instant::now();
-        let mut stopping: Option<(Instant, &'static str)> = None;
-        let exit_status = loop {
-            if stopping.is_none() {
-                let reason = if cancelled.load(Ordering::Acquire) { Some("cancelled") }
-                    else if start.elapsed() >= Duration::from_secs(120) { Some("service_timeout") } else { None };
-                if let Some(reason) = reason {
-                    if let Some(mut pipe) = input.take() { let _ = pipe.write_all(b"x"); }
-                    stopping = Some((Instant::now(), reason));
-                }
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Ok(None) => {},
-                Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("service_unavailable"); }
-            }
-            if let Some((since, _)) = stopping {
-                if since.elapsed() >= Duration::from_secs(12) {
-                    let _ = child.kill(); let _ = child.wait(); break None;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        drop(input);
-        if let Some((_, reason)) = stopping { return Err(reason); }
-        if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
-        if !exit_status.is_some_and(|status| status.success()) { return Err("worker_failed"); }
-        let output = reader.join().map_err(|_| "service_unavailable")?.map_err(|_| "service_unavailable")?;
-        if output.is_empty() || output.len() > 1_048_576 { return Err("invalid_result"); }
-        String::from_utf8(output).map_err(|_| "invalid_result")
+        run_worker(cmd, cancelled, Duration::from_secs(120), Duration::from_secs(12))
     }).await.map_err(|_| "service_unavailable")?
+}
+
+// Private process runner: only the fixed service command reaches this in production.
+fn run_worker(mut cmd: Command, cancelled: Arc<AtomicBool>, deadline: Duration, grace: Duration) -> Result<String, &'static str> {
+    if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd.spawn().map_err(|_| "service_unavailable")?;
+    let mut input = child.stdin.take();
+    let stdout = child.stdout.take().expect("piped stdout");
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.take(1_048_577).read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let start = Instant::now();
+    let mut stopping: Option<(Instant, &'static str)> = None;
+    let exit_status = loop {
+        if stopping.is_none() {
+            let reason = if cancelled.load(Ordering::Acquire) { Some("cancelled") }
+                else if start.elapsed() >= deadline { Some("service_timeout") } else { None };
+            if let Some(reason) = reason {
+                if let Some(mut pipe) = input.take() { let _ = pipe.write_all(b"x"); }
+                stopping = Some((Instant::now(), reason));
+            }
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {},
+            Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("service_unavailable"); }
+        }
+        if let Some((since, _)) = stopping {
+            if since.elapsed() >= grace {
+                let _ = child.kill(); let _ = child.wait(); break None;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    drop(input);
+    if let Some((_, reason)) = stopping { return Err(reason); }
+    if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+    if !exit_status.is_some_and(|status| status.success()) { return Err("worker_failed"); }
+    // A child exit does not guarantee EOF if a descendant retained the pipe.
+    // Keep the caller bounded even in that case; no waiting on a stuck reader.
+    let drain_start = Instant::now();
+    while !reader.is_finished() {
+        if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+        if start.elapsed() >= deadline || drain_start.elapsed() >= grace { return Err("service_timeout"); }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = reader.join().map_err(|_| "service_unavailable")?.map_err(|_| "service_unavailable")?;
+    if output.is_empty() || output.len() > 1_048_576 { return Err("invalid_result"); }
+    String::from_utf8(output).map_err(|_| "invalid_result")
 }
 
 fn main() {
@@ -141,6 +155,35 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    // CI installs Python explicitly. These are synthetic local workers, no ADB.
+    fn fixture(code: &str) -> std::process::Command {
+        let mut cmd = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
+        cmd.args(["-I", "-c", code]);
+        cmd
+    }
+    #[test]
+    fn synthetic_worker_success_and_failure() {
+        use super::*;
+        let run = |code| run_worker(fixture(code), Arc::new(AtomicBool::new(false)), Duration::from_secs(10), Duration::from_secs(1));
+        assert_eq!(run("print('ok')").unwrap().trim(), "ok");
+        assert_eq!(run("raise SystemExit(7)"), Err("worker_failed"));
+        assert_eq!(run("pass"), Err("invalid_result"));
+        assert!(matches!(run("import sys; sys.stdout.write('x' * 1048577)"), Err("invalid_result") | Err("worker_failed")));
+    }
+    #[test]
+    fn synthetic_worker_cancel_and_timeout() {
+        use super::*;
+        let flag = Arc::new(AtomicBool::new(false));
+        let signal = Arc::clone(&flag);
+        let sender = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(150)); signal.store(true, Ordering::Release); });
+        let start = Instant::now();
+        let result = run_worker(fixture("import sys; sys.stdin.buffer.read(1)"), flag, Duration::from_secs(10), Duration::from_secs(2));
+        sender.join().unwrap();
+        assert_eq!(result, Err("cancelled"));
+        assert!(start.elapsed() < Duration::from_secs(8));
+        assert_eq!(run_worker(fixture("import time; time.sleep(30)"), Arc::new(AtomicBool::new(false)), Duration::from_millis(150), Duration::from_millis(150)), Err("service_timeout"));
+    }
+
     #[test]
     fn unauthorized_service_is_rejected() {
         assert_eq!(tauri::async_runtime::block_on(super::android_service(false, String::new())), Err("authorization_required"));

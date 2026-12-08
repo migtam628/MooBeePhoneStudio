@@ -275,3 +275,9 @@ The Android service includes local 1 MiB streaming SHA-256 and recognized block-
 ### v0.29.0 integrity and lifecycle hardening
 
 TAR checksum comparison now requires a supported, structurally reviewed USTAR archive and checks cancellation during metadata reads. Trailer bytes are checked again during the streaming pass. A checksum match remains an integrity indication, not publisher authentication. Native cancellation requests retry the same pending job for up to 20 attempts, and report acknowledgment failure separately from completion. Case backup ignores results after authorization revocation. Windows experimental storage failures now identify database/journal/WAL/SHM policy stages without exposing identifiers; no ACL or owner policy has been relaxed, and crash recovery is still a Windows validation blocker. Native cases still use explicit encrypted backups, not an automatic database.
+
+### v0.30.0 crash recovery and runtime validation
+
+Windows CI identified `journal_owner`. The synthetic crash worker explicitly sets and verifies its own token default owner to the current user before SQLite creates a rollback journal. It reports whether the default owner changed. The parent still verifies the existing journal before reopening; no existing owner or ACL is repaired, no ownership rule is relaxed, and Windows production remains session-only. This is an isolated lab remediation candidate, not a verified Windows production fix.
+
+The native runner now bounds the post-exit stdout drain, and native CI installs Python for real synthetic subprocess success, failure, output-cap, cancellation and timeout tests. The IPC still exposes only fixed authorized read-only diagnostics. Encrypted manual backups discard completion if the case session changes during encryption. No automatic database persistence or installers are enabled.

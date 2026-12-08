@@ -12,6 +12,10 @@ from test_cases import report
 CHILD = '''
 import os, sys
 from cases import Cases
+if os.name == 'nt':
+    from windows_owner_lab import use_user_default_owner
+    changed = use_user_default_owner()
+    print('lab_default_owner_changed=' + str(changed), flush=True)
 store = Cases(sys.argv[1], windows_acl_lab=(os.name == 'nt'))
 conn = store.connect()
 conn.execute('PRAGMA journal_mode=DELETE')
@@ -45,7 +49,12 @@ class Sprint013(unittest.TestCase):
                 store.close()
             child = subprocess.run([sys.executable, '-c', CHILD, str(directory), key],
                                    capture_output=True, timeout=30)
-            self.assertEqual(child.returncode, 73, 'Child did not reach forced exit')
+            self.assertEqual(child.returncode, 73, 'Child did not reach forced exit: ' + child.stderr.decode(errors='replace')[-1000:])
+            if os.name == 'nt':
+                self.assertIn(b'lab_default_owner_changed=', child.stdout)
+                print(child.stdout.decode(errors='replace').strip())
+                from windows_acl import prepare_private_directory
+                prepare_private_directory(directory)  # verify journal before SQLite recovery
             self.assertTrue((directory / 'history.sqlite3-journal').is_file())
             recovered = Cases(directory, windows_acl_lab=(os.name == 'nt'))
             try:
