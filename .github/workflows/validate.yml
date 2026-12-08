@@ -27,7 +27,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: native
@@ -47,7 +47,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
       - run: npm install --no-audit --no-fund
+      - run: python ../launch.py --check
       - run: npm test
       - run: npm run build
       - run: npm run tauri -- build --debug --no-bundle
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: python ../launch.py --build-release
