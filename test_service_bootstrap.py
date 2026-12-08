@@ -32,3 +32,8 @@ except ValueError:
         with self.worker("import moobee_android_health as h; print(h.run('mock'), flush=True)") as p:
             self.assertEqual(p.stdout.readline().strip(), 'ok')
             self.assertEqual(p.wait(timeout=5), 0)
+
+    def test_structured_non_success_exit_is_delivered(self):
+        with self.worker("import json; print(json.dumps({'status':'partial'})); raise SystemExit(1)") as p:
+            self.assertEqual(json.loads(p.stdout.readline()), {'status':'partial'})
+            self.assertEqual(p.wait(timeout=5), 0)

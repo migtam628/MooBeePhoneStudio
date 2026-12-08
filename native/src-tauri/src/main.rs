@@ -42,12 +42,18 @@ def guarded_run(*args):
 module.run = guarded_run
 source = sys.argv[2]
 sys.argv = ['android_service.py', '--authorized-unlocked']
-exec(compile(source, 'android_service.py', 'exec'), {'__name__': '__main__'})
+try:
+    exec(compile(source, 'android_service.py', 'exec'), {'__name__': '__main__'})
+except SystemExit as error:
+    if error.code != 1:
+        raise
 "#;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 use std::process::{Command, Stdio};
+#[cfg(feature = "bundled-worker")]
+static PACKAGED_WORKER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 static SERVICE_JOB: Mutex<Option<(String, Arc<AtomicBool>)>> = Mutex::new(None);
 struct ServiceGuard;
 impl Drop for ServiceGuard {
@@ -78,16 +84,33 @@ async fn android_service(authorized: bool, job_id: String) -> Result<String, &'s
     let guard = ServiceGuard;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
+        if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+        let cmd = service_command()?;
+        run_worker(cmd, cancelled, Duration::from_secs(120), Duration::from_secs(12))
+    }).await.map_err(|_| "service_unavailable")?
+}
+
+// Packaged builds never consult an environment-supplied Python executable.
+fn service_command() -> Result<Command, &'static str> {
+    #[cfg(feature = "bundled-worker")]
+    {
+        let path = PACKAGED_WORKER.get().ok_or("packaged_worker_unavailable")?;
+        if !path.is_absolute() || !path.is_file() { return Err("packaged_worker_unavailable"); }
+        let mut cmd = Command::new(path);
+        cmd.arg("--authorized-unlocked");
+        return Ok(cmd);
+    }
+    #[cfg(not(feature = "bundled-worker"))]
+    {
         let executable = std::env::var_os("MOOBEE_PYTHON").ok_or("use_primary_launcher")?;
         let executable = std::path::PathBuf::from(executable);
         if !executable.is_absolute() || !executable.is_file() { return Err("python_unavailable"); }
-        if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
         let mut cmd = Command::new(executable);
         cmd.args(["-I", "-c", SERVICE_BOOTSTRAP,
             include_str!("../../../moobee_android_health.py"),
             include_str!("../../../android_service.py")]);
-        run_worker(cmd, cancelled, Duration::from_secs(120), Duration::from_secs(12))
-    }).await.map_err(|_| "service_unavailable")?
+        Ok(cmd)
+    }
 }
 
 // Private process runner: only the fixed service command reaches this in production.
@@ -147,8 +170,16 @@ fn run_worker(mut cmd: Command, cancelled: Arc<AtomicBool>, deadline: Duration, 
 }
 
 fn main() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![host_platform, usb_count, android_service, cancel_android_service])
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "bundled-worker")]
+    let builder = builder.setup(|app| {
+        use tauri::Manager;
+        let name = if cfg!(windows) { "moobee-worker.exe" } else { "moobee-worker" };
+        let path = app.path().resource_dir()?.join("runtime").join("worker").join(name);
+        let _ = PACKAGED_WORKER.set(path);
+        Ok(())
+    });
+    builder.invoke_handler(tauri::generate_handler![host_platform, usb_count, android_service, cancel_android_service])
         .run(tauri::generate_context!())
         .expect("desktop runtime failed");
 }
