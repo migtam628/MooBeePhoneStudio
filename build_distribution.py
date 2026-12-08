@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+from distribution_validation import installer_paths, verify_installer, write_checksums
+
 ROOT = Path(__file__).resolve().parent
 NATIVE = ROOT / 'native'
 TAURI = NATIVE / 'src-tauri'
@@ -84,7 +86,12 @@ def main(argv=None):
         env = {**os.environ, 'CARGO_TARGET_DIR': str(TAURI/'target')}
         subprocess.run([npm, 'run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.distribution.conf.json',
                         '--features', 'bundled-worker', '--bundles', TARGETS[sys.platform]], cwd=NATIVE, env=env, check=True)
-        verify_bundles(TAURI/'target'/'release'/'bundle', sys.platform)
+        bundle = TAURI/'target'/'release'/'bundle'
+        verify_bundles(bundle, sys.platform)
+        paths = installer_paths(bundle, sys.platform, ARTIFACTS)
+        for path in paths:
+            verify_installer(path, sys.platform, smoke_worker)
+        write_checksums(bundle, paths)
     return 0
 
 
