@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {inspectZip} from './serviceTools.mjs';
+import {inspectTar} from './tarReview.mjs';
+function zip64(){const name=Buffer.from('file'),local=Buffer.alloc(30+name.length),d=Buffer.alloc(46+name.length+28),z=Buffer.alloc(56),l=Buffer.alloc(20),e=Buffer.alloc(22);local.writeUInt32LE(0x04034b50);local.writeUInt16LE(name.length,26);name.copy(local,30);d.writeUInt32LE(0x02014b50);for(const off of [20,24,42])d.writeUInt32LE(0xffffffff,off);d.writeUInt16LE(name.length,28);d.writeUInt16LE(28,30);name.copy(d,46);d.writeUInt16LE(1,50);d.writeUInt16LE(24,52);z.writeUInt32LE(0x06064b50);z.writeBigUInt64LE(44n,4);z.writeBigUInt64LE(1n,24);z.writeBigUInt64LE(1n,32);z.writeBigUInt64LE(BigInt(d.length),40);z.writeBigUInt64LE(BigInt(local.length),48);l.writeUInt32LE(0x07064b50);l.writeBigUInt64LE(BigInt(local.length+d.length),8);l.writeUInt32LE(1,16);e.writeUInt32LE(0x06054b50);e.writeUInt16LE(65535,8);e.writeUInt16LE(65535,10);e.writeUInt32LE(0xffffffff,12);e.writeUInt32LE(0xffffffff,16);return new Blob([local,d,z,l,e]);}
+function tar(name='file.txt',trailer=''){const h=Buffer.alloc(512);h.write(name,0);h.write('00000000003',124);h.fill(32,148,156);h.write('0',156);h.write('ustar\0',257);h.write(h.reduce((n,v)=>n+v,0).toString(8).padStart(6,'0')+'\0 ',148);return new Blob([h,Buffer.alloc(512),Buffer.alloc(1024),trailer]);}
+test('ZIP64 directory and entry extensions',async()=>assert.deepEqual(await inspectZip(zip64()),{entries:1,compressed:0,expanded:0,encrypted:0,unsafe:0}));
+test('ZIP64 truncated locator rejected',async()=>{const z=zip64();await assert.rejects(inspectZip(z.slice(0,z.size-1)));});
+test('TAR metadata and opaque MD5 trailer',async()=>{assert.deepEqual(await inspectTar(tar()),{entries:1,expanded:3,unsafe:0,trailer:'none'});assert.deepEqual(await inspectTar(tar('../file','a'.repeat(32)+'  stock.tar\n')),{entries:1,expanded:3,unsafe:1,trailer:'md5_text_unverified'});});
+test('TAR corrupt header and missing end blocks rejected',async()=>{const f=tar();const b=new Uint8Array(await f.arrayBuffer());b[0]^=1;await assert.rejects(inspectTar(new Blob([b])));await assert.rejects(inspectTar(f.slice(0,1024)));});
+test('TAR unrecognized trailer rejected',async()=>await assert.rejects(inspectTar(tar('file','not a checksum'))));

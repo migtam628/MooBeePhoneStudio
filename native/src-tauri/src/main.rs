@@ -22,26 +22,58 @@ async fn usb_count(authorized: bool) -> Result<u32, &'static str> {
 
 // Fixed read-only service entry point. The renderer cannot supply commands,
 // arguments, executable paths, or device identifiers.
-const SERVICE_BOOTSTRAP: &str = r#"import sys, types
+const SERVICE_BOOTSTRAP: &str = r#"import sys, types, threading, os
 module = types.ModuleType('moobee_android_health')
 exec(compile(sys.argv[1], 'moobee_android_health.py', 'exec'), module.__dict__)
 sys.modules[module.__name__] = module
+cancel = threading.Event()
+def watch():
+    os.read(0, 1)
+    cancel.set()
+threading.Thread(target=watch, daemon=True).start()
+original_run = module.run
+def guarded_run(*args):
+    if cancel.is_set():
+        raise ValueError('cancelled')
+    result = original_run(*args)
+    if cancel.is_set():
+        raise ValueError('cancelled')
+    return result
+module.run = guarded_run
 source = sys.argv[2]
 sys.argv = ['android_service.py', '--authorized-unlocked']
 exec(compile(source, 'android_service.py', 'exec'), {'__name__': '__main__'})
 "#;
-static SERVICE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+static SERVICE_JOB: Mutex<Option<(String, Arc<AtomicBool>)>> = Mutex::new(None);
 struct ServiceGuard;
 impl Drop for ServiceGuard {
-    fn drop(&mut self) {
-        SERVICE_BUSY.store(false, std::sync::atomic::Ordering::Release);
-    }
+    fn drop(&mut self) { if let Ok(mut slot) = SERVICE_JOB.lock() { *slot = None; } }
+}
+fn valid_job(id: &str) -> bool {
+    id.len() == 36 && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
 }
 #[tauri::command]
-async fn android_service(authorized: bool) -> Result<String, &'static str> {
+fn cancel_android_service(job_id: String) -> Result<bool, &'static str> {
+    if !valid_job(&job_id) { return Err("invalid_job"); }
+    let slot = SERVICE_JOB.lock().map_err(|_| "service_unavailable")?;
+    if let Some((id, flag)) = slot.as_ref() {
+        if id == &job_id { flag.store(true, Ordering::Release); return Ok(true); }
+    }
+    Ok(false)
+}
+#[tauri::command]
+async fn android_service(authorized: bool, job_id: String) -> Result<String, &'static str> {
     if !authorized { return Err("authorization_required"); }
-    if SERVICE_BUSY.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        return Err("busy");
+    if !valid_job(&job_id) { return Err("invalid_job"); }
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut slot = SERVICE_JOB.lock().map_err(|_| "service_unavailable")?;
+        if slot.is_some() { return Err("busy"); }
+        *slot = Some((job_id, Arc::clone(&cancelled)));
     }
     let guard = ServiceGuard;
     tauri::async_runtime::spawn_blocking(move || {
@@ -49,25 +81,59 @@ async fn android_service(authorized: bool) -> Result<String, &'static str> {
         let executable = std::env::var_os("MOOBEE_PYTHON").ok_or("use_primary_launcher")?;
         let executable = std::path::PathBuf::from(executable);
         if !executable.is_absolute() || !executable.is_file() { return Err("python_unavailable"); }
-        let mut cmd = std::process::Command::new(executable);
+        if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+        let mut cmd = Command::new(executable);
         cmd.args(["-I", "-c", SERVICE_BOOTSTRAP,
             include_str!("../../../moobee_android_health.py"),
             include_str!("../../../android_service.py")]);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
-        let output = cmd.output().map_err(|_| "service_unavailable")?;
-        if output.stdout.is_empty() || output.stdout.len() > 1_048_576 { return Err("invalid_result"); }
-        // Partial reports intentionally exit nonzero; the UI validates the JSON.
-        String::from_utf8(output.stdout).map_err(|_| "invalid_result")
+        let mut child = cmd.spawn().map_err(|_| "service_unavailable")?;
+        let mut input = child.stdin.take();
+        let stdout = child.stdout.take().expect("piped stdout");
+        let reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            stdout.take(1_048_577).read_to_end(&mut bytes).map(|_| bytes)
+        });
+        let start = Instant::now();
+        let mut stopping: Option<(Instant, &'static str)> = None;
+        loop {
+            if stopping.is_none() {
+                let reason = if cancelled.load(Ordering::Acquire) { Some("cancelled") }
+                    else if start.elapsed() >= Duration::from_secs(120) { Some("service_timeout") } else { None };
+                if let Some(reason) = reason {
+                    if let Some(mut pipe) = input.take() { let _ = pipe.write_all(b"x"); }
+                    stopping = Some((Instant::now(), reason));
+                }
+            }
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {},
+                Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("service_unavailable"); }
+            }
+            if let Some((since, _)) = stopping {
+                if since.elapsed() >= Duration::from_secs(12) {
+                    let _ = child.kill(); let _ = child.wait(); break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        drop(input);
+        if let Some((_, reason)) = stopping { return Err(reason); }
+        if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+        let output = reader.join().map_err(|_| "service_unavailable")?.map_err(|_| "service_unavailable")?;
+        if output.is_empty() || output.len() > 1_048_576 { return Err("invalid_result"); }
+        String::from_utf8(output).map_err(|_| "invalid_result")
     }).await.map_err(|_| "service_unavailable")?
 }
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![host_platform, usb_count, android_service])
+        .invoke_handler(tauri::generate_handler![host_platform, usb_count, android_service, cancel_android_service])
         .run(tauri::generate_context!())
         .expect("desktop runtime failed");
 }
@@ -76,7 +142,7 @@ fn main() {
 mod tests {
     #[test]
     fn unauthorized_service_is_rejected() {
-        assert_eq!(tauri::async_runtime::block_on(super::android_service(false)), Err("authorization_required"));
+        assert_eq!(tauri::async_runtime::block_on(super::android_service(false, String::new())), Err("authorization_required"));
     }
 
     #[test]

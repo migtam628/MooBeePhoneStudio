@@ -1,5 +1,5 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["host_platform", "usb_count", "android_service"]),
+        tauri_build::AppManifest::new().commands(&["host_platform", "usb_count", "android_service", "cancel_android_service"]),
     )).expect("failed to build desktop configuration");
 }
