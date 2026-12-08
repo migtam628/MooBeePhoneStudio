@@ -101,7 +101,7 @@ async fn android_service(authorized: bool, job_id: String) -> Result<String, &'s
         });
         let start = Instant::now();
         let mut stopping: Option<(Instant, &'static str)> = None;
-        loop {
+        let exit_status = loop {
             if stopping.is_none() {
                 let reason = if cancelled.load(Ordering::Acquire) { Some("cancelled") }
                     else if start.elapsed() >= Duration::from_secs(120) { Some("service_timeout") } else { None };
@@ -111,20 +111,21 @@ async fn android_service(authorized: bool, job_id: String) -> Result<String, &'s
                 }
             }
             match child.try_wait() {
-                Ok(Some(_)) => break,
+                Ok(Some(status)) => break Some(status),
                 Ok(None) => {},
                 Err(_) => { let _ = child.kill(); let _ = child.wait(); return Err("service_unavailable"); }
             }
             if let Some((since, _)) = stopping {
                 if since.elapsed() >= Duration::from_secs(12) {
-                    let _ = child.kill(); let _ = child.wait(); break;
+                    let _ = child.kill(); let _ = child.wait(); break None;
                 }
             }
             std::thread::sleep(Duration::from_millis(50));
-        }
+        };
         drop(input);
         if let Some((_, reason)) = stopping { return Err(reason); }
         if cancelled.load(Ordering::Acquire) { return Err("cancelled"); }
+        if !exit_status.is_some_and(|status| status.success()) { return Err("worker_failed"); }
         let output = reader.join().map_err(|_| "service_unavailable")?.map_err(|_| "service_unavailable")?;
         if output.is_empty() || output.len() > 1_048_576 { return Err("invalid_result"); }
         String::from_utf8(output).map_err(|_| "invalid_result")

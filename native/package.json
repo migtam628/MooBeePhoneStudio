@@ -1,7 +1,7 @@
 {
   "name": "moobee-phone-studio",
   "private": true,
-  "version": "0.27.0",
+  "version": "0.28.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -12,7 +12,8 @@
   "dependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "@tauri-apps/api": "^2.0.0"
+    "@tauri-apps/api": "^2.0.0",
+    "@noble/hashes": "2.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
