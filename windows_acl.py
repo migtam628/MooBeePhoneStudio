@@ -29,7 +29,7 @@ function CheckAcl([IO.FileSystemInfo]$item, [bool]$root) {
   NoReparse $item
   $script:stage = 'read_acl'
   $acl = $item.GetAccessControl()
-  $kind = if ($root) { 'dir' } else { 'file' }
+  $kind = if ($root) { 'dir' } elseif ($item.Name -eq 'history.sqlite3-journal') { 'journal' } elseif ($item.Name -eq 'history.sqlite3-wal') { 'wal' } elseif ($item.Name -eq 'history.sqlite3-shm') { 'shm' } else { 'file' }
   $script:stage = $kind + '_owner'
   if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Owner mismatch' }
   $script:stage = $kind + '_protection'
@@ -100,7 +100,7 @@ if ($env:MPS_CREATE_DATABASE -eq '1') {
 
 STAGES = frozenset(('drive','identity','ancestry','create_acl','create_directory',
                     'reparse','read_acl','acl_policy','entries','create_file_acl','create_file')) | frozenset(
-    kind + '_' + check for kind in ('dir','file')
+    kind + '_' + check for kind in ('dir','file','journal','wal','shm')
     for check in ('owner','protection','rule_count','principal','access_type','rights','propagation','inheritance'))
 
 
