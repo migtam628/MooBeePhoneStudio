@@ -71,3 +71,25 @@ Report build version/commit, platform and architecture, package type, checksum r
   never install the fixtures or use a device as part of the APK test.
 - Recheck installed GUI and vault persistence. Do not disable Gatekeeper/SIP;
   an ad-hoc DMG is not a notarized public release.
+
+## v0.40.0 — source-only ADB servicing acceptance (normal unlocked test phone)
+
+Keep the existing acceptance gates. Use a consenting owner-present, normally
+unlocked test phone, with USB debugging already approved through Android's
+normal UI. Disconnect all other Android devices. Never use on setup, lock or
+account-verification screens. Do not reset the phone to test recovery.
+
+- [ ] Confirm fixed catalog is available in both languages only after current owner authorization; revocation clears the panel.
+- [ ] `python3 adb_servicing.py connection-check --authorized-unlocked` reports a single authorized USB transport without exposing the serial.
+- [ ] With owner confirmation, `server-start` starts the local server; no network pairing is enabled.
+- [ ] `app-inventory` lists ordinary apps and reported version codes; compare against the device's normal Settings UI.
+- [ ] Select a harmless, non-sensitive screen; with explicit owner consent run `screenshot` with `--confirm --output` to a new absolute PNG path. Verify the file visually, delete when no longer needed. Do not test protected content.
+- [ ] Create a non-sensitive `sample.txt` in the normal Downloads UI; with consent use `export-download --confirm --filename sample.txt --output` to a new absolute host path and compare bytes. No private data, no concurrent changes to the file.
+- [ ] Repeat with an existing output path and confirm no overwrite; disconnect and confirm operation fails without a new file.
+- [ ] With the owner ready to unlock again normally, save active work and run `normal-reboot --confirm`; confirm return through normal unlock, reconnect and check again. Dispatch alone is not proof of completion.
+- [ ] Compare app inventories after owner-controlled installation/removal of a benign ordinary app via normal UI; no system/admin/security changes.
+- [ ] Review official Google and Samsung recovery links and proof-of-ownership readiness; do not collect credentials or intentionally lock/reset a test device.
+
+On Windows use `python` and an absolute output path. The source-only tools are
+not available inside the standalone installer; the native panel is a catalog and
+manual workflow, not an execution surface. Preserve private outputs locally.

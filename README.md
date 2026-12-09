@@ -406,3 +406,40 @@ not establish publisher identity, safety, or device compatibility. Nonzero
 exit indicates failure or incomplete verification. No ADB or app installation,
 no downloads, no GUI execution of external tools. The SDK wrapper is covered by
 synthetic tests; real SDK acceptance is still required.
+
+### v0.40.0 ADB servicing and official recovery
+
+The native workspace adds a bilingual **ADB toolkit** catalog and Google/Samsung
+account-recovery readiness panel. The catalog provides reviewed Terminal examples,
+not a renderer command executor. Run the separate source-only `adb_servicing.py`
+from the repository root with official Android Platform Tools in the conventional
+SDK location. Every action requires `--authorized-unlocked`: owner permission,
+normal unlocked home screen and existing legitimate USB debugging approval. The
+technician must verify these facts; ADB authorization alone cannot prove them.
+Never run during setup, lock or verification screens.
+
+```sh
+python3 adb_servicing.py connection-check --authorized-unlocked
+python3 adb_servicing.py app-inventory --authorized-unlocked
+```
+
+Other fixed operations: `server-start`, `screenshot`, `export-download`,
+`normal-reboot`. Each requires explicit `--confirm`. The screenshot command
+requires a new absolute `.png` output path; file export requires the exact simple
+public Download filename (`--filename`) and a new absolute local `--output`.
+Read limits are 16 MiB PNG and 32 MiB file; never overwrite an existing file.
+Transport ID is pinned and rechecked; an interrupted or changed device causes
+rejection. File export is for an ordinary, stable file on a trusted normal phone,
+not an atomic filesystem authorization check. Normal reboot interrupts work and
+requires the owner to unlock again; report records dispatch, not completion.
+Host subprocess commands have output limits and timeouts; Ctrl+C terminates the
+current host child, but cannot undo an already dispatched reboot. No private
+app data, ADB shell prompt, arbitrary scripts, protected-content capture, app
+writes, remote ADB server selection, factory reset or security-state changes.
+
+For app installation/removal and file uploads, the owner uses the normal Android
+UI. For account recovery, use the official previously synced Google account
+recovery page or Samsung account help; Samsung account recovery is distinct
+from Google FRP. The owner enters credentials only on official sites. Existing
+recovery sessions remain unchanged and no bypass is supported. See the roadmap
+and physical acceptance kit for pending automation and physical gates.

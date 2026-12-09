@@ -53,3 +53,27 @@ Unimplemented features remain tracked, not marked complete. No anti-theft bypass
 - All other outstanding v0.38 work remains open, including application writes,
   official firmware region/build assessment, multi-device queues, reports, signed
   public release and physical acceptance. No bypass or security-state changes.
+
+## v0.40.0 — controlled ADB servicing and official recovery
+
+Baseline v0.39 CI: seven successful jobs (including all three distribution
+jobs), two cancelled macOS regression/native jobs; no confirmed failing step.
+Keep the validated packaging implementation and existing Android Health, USB,
+case-vault, ACL and packaged-worker restrictions unchanged.
+
+| Workstream | v0.40 implementation | Remaining work / evidence |
+|---|---|---|
+| Script catalog | Fixed bilingual UI registry; six source-only CLI operations, no custom scripts or renderer execution | Native GUI validation and separately reviewed packaged integration; physical testing |
+| ADB connection | Single authorized USB transport check and explicit local server start; no network pairing, debugging approval or automatic restart | Connection troubleshooting, explicit server-stop/restart impact review, driver and multiple-device workflows |
+| Ordinary applications | Third-party inventory/version codes and owner-guided normal UI installation/removal; offline APK review preserved | Integrated SDK verification, physical ordinary-app management acceptance; automated installs/removals remain unimplemented pending independently verified eligibility and a separately scoped security review; no system/admin/security-app changes |
+| File management | One-way bounded public Download file export (simple filename, canonical-path/size check, no overwrite) | Normal-device acceptance; owner-controlled USB file transfer for uploads/folders, MTP implementation and broader transfers pending; no private app-data access |
+| Screen tools | Explicit single PNG screenshot of normal unlocked phone, local new file | Owner-consented screen recording and mirroring, protected-content behavior acceptance; no protected screen capture |
+| Maintenance | Normal reboot only, explicit confirmation; dispatch is not recovery or reboot completion | Physical reboot/reconnect; deeper ordinary hardware checks, bounded/redacted diagnostic log collection, CPU load/sensors and maintenance reports |
+| FRP and account recovery | Bilingual guided Google, Samsung and managed-device routes; ownership/proof-of-purchase checklist, official URLs; existing recovery sessions preserved | OEM support handoff and actual owner-reported completion; no passwords/OTP capture, FRP status inference, bypass, removal or security-state changes |
+| Firmware | Existing offline review and model references preserved | Trusted OEM region/build catalog, official update preparation/recovery paths; no anti-theft or security-state modification |
+| Technician workspace | Existing encrypted vault and reports preserved | Queue and multi-device authorization design, customer service records, report integration, update signing and public notarized installers |
+
+All new CLI operation tests use synthetic device responses; only host subprocess
+bounds are exercised with a real process. No physical phone operations performed
+in development. Untrusted/malicious device filesystems are not supported: remote
+file path checks are not an atomic guarantee against concurrent replacement.
