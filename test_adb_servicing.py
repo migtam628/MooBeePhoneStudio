@@ -92,3 +92,23 @@ class ServicingTests(unittest.TestCase):
     def test_cli_rejects_arbitrary_operations(self):
         with self.assertRaises(SystemExit): svc.main(['shell','--authorized-unlocked'])
         with self.assertRaises(SystemExit): svc.main(['connection-check'])
+
+    def test_short_recording_fixed_operation_and_output(self):
+        raw=b'\x00\x00\x00\x01\x67abc\x00\x00\x01\x68abc\x00\x00\x01\x65abc'
+        args=('-t','7','exec-out','screenrecord','--output-format=h264','--time-limit','10','-')
+        with tempfile.TemporaryDirectory() as d:
+            target=Path(d)/'capture.h264';f=Fixture({args:raw})
+            self.assertTrue(svc.annex_b_header(raw));self.assertFalse(svc.annex_b_header(b'bad'))
+            with self.assertRaises(ValueError): svc.perform(ADB,'screen-record',True,True,Path(d)/'bad.mp4',runner=f)
+            self.assertEqual(f.calls,[])
+            r=svc.perform(ADB,'screen-record',True,True,target,runner=f)
+            self.assertEqual(r['status'],'recording_saved_unverified_playback');self.assertEqual(target.read_bytes(),raw)
+            with self.assertRaises(ValueError): svc.perform(ADB,'screen-record',True,True,target,runner=f)
+    def test_recording_invalid_or_changed_transport_never_saves(self):
+        args=('-t','7','exec-out','screenrecord','--output-format=h264','--time-limit','10','-')
+        raw=b'\x00\x00\x01\x67a\x00\x00\x01\x68b\x00\x00\x01\x65c'
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d)/'capture.h264'
+            for f in [Fixture({args:b'not video'}),Fixture({args:raw},[LISTING,LISTING,LISTING.replace(b'transport_id:7',b'transport_id:8')])]:
+                with self.assertRaises(ValueError): svc.perform(ADB,'screen-record',True,True,out,runner=f)
+                self.assertFalse(out.exists())

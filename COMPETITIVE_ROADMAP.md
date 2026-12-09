@@ -77,3 +77,19 @@ All new CLI operation tests use synthetic device responses; only host subprocess
 bounds are exercised with a real process. No physical phone operations performed
 in development. Untrusted/malicious device filesystems are not supported: remote
 file path checks are not an atomic guarantee against concurrent replacement.
+
+## v0.41.0 — native diagnostic integration and device management
+
+Baseline v0.40 CI 48388400020 passed all nine jobs. Reuse the existing native
+read-only Android service and cancellation in the servicing workspace; the
+selected source CLI command is not executed from the renderer. No new IPC or
+worker permissions. Add reported version/disabled-state inventory comparison
+and exact manual OEM model/region/build reference comparison; no installation
+compatibility or rollback conclusions. A seventh source CLI operation uses the
+standard Android screen recorder for ten seconds, raw H.264, bounded output,
+explicit normal-unlocked authorization and transport checks. Format checking is
+not playback validation; test on the actual phone. Built-in recording, owner-
+approved OEM mirroring and normal USB file transfer remain guided. No native
+screen capture, mirroring process, arbitrary commands, automated app writes,
+security-state changes, firmware flashing or recovery circumvention. All earlier
+backlog and physical acceptance gates remain open where not explicitly tested.

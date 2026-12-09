@@ -4,6 +4,7 @@ const entries = [
  ['server-start','Start local ADB server','Iniciar servidor ADB local','Host action; may start the local ADB service.','Acción local; puede iniciar el servicio ADB.',true,''],
  ['app-inventory','Ordinary app inventory','Inventario de aplicaciones','List third-party app IDs and reported version codes.','Lista identificadores de terceros y códigos de versión.',false,''],
  ['screenshot','Capture screenshot','Capturar pantalla','Owner-approved visible screen only; protected content remains protected.','Solo pantalla visible autorizada; se respetan protecciones.',true,' --output "$HOME/Downloads/moobee-screen.png"'],
+ ['screen-record','Record screen (10 seconds)','Grabar pantalla (10 segundos)','Owner-approved normal screen; raw H.264, no protected-content override.','Pantalla normal autorizada; H.264 sin alterar protecciones.',true,' --output "$HOME/Downloads/moobee-screen.h264"'],
  ['export-download','Export one Download file','Exportar archivo de Descargas','Exact selected public Download filename, up to 32 MiB, no overwrite.','Archivo público seleccionado en Descargas, hasta 32 MiB, sin sobrescritura.',true,' --filename sample.txt --output "$HOME/Downloads/moobee-sample.txt"'],
  ['normal-reboot','Normal reboot','Reinicio normal','Interrupts active work; owner must unlock again normally. No other boot modes.','Interrumpe el trabajo; el propietario debe desbloquear normalmente. Sin otros modos.',true,''],
 ];

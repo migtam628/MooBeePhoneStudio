@@ -93,3 +93,18 @@ account-verification screens. Do not reset the phone to test recovery.
 On Windows use `python` and an absolute output path. The source-only tools are
 not available inside the standalone installer; the native panel is a catalog and
 manual workflow, not an execution surface. Preserve private outputs locally.
+
+## v0.41.0 increment
+
+- With a normally unlocked, owner-authorized USB phone, open ADB Servicing,
+  attest owner approval and start the native read-only scan. Confirm inventory
+  and cancellation, and that revocation/tab change discards late data.
+- Compare two same-model reports with known app versions and disabled states;
+  compare missing-field reports and confirm unknown is not shown as zero.
+- Compare manually observed Settings model/CSC/full build against independent
+  OEM documentation. A mismatch stops the assessment; no match grants install.
+- With the owner present on a non-sensitive normal screen, run the short
+  source CLI recording to a new H.264 file; check playback locally and discard
+  sensitive captures. Confirm unsupported recording or unplugging saves nothing.
+- Owner-guided screen sharing and USB file transfer are not integrated features.
+  Record actual observations; do not claim hardware acceptance from mocks.

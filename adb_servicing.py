@@ -14,11 +14,12 @@ import zlib
 from android_service import selected_usb
 from packaged_worker import resolve_adb
 
-OPERATIONS = ('connection-check', 'server-start', 'app-inventory', 'screenshot', 'export-download', 'normal-reboot')
-CONFIRM = {'server-start', 'screenshot', 'export-download', 'normal-reboot'}
+OPERATIONS = ('connection-check', 'server-start', 'app-inventory', 'screenshot', 'screen-record', 'export-download', 'normal-reboot')
+CONFIRM = {'server-start', 'screenshot', 'screen-record', 'export-download', 'normal-reboot'}
 TEXT_LIMIT = 512 * 1024
 PNG_LIMIT = 16 * 1024 * 1024
 FILE_LIMIT = 32 * 1024 * 1024
+VIDEO_LIMIT = 32 * 1024 * 1024
 BASENAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
 
 
@@ -99,6 +100,15 @@ def png_valid(data):
     return False
 
 
+def annex_b_header(data):
+    # Minimal format check, not a decoder or a guarantee of playable/visible content.
+    if not 5 <= len(data) <= VIDEO_LIMIT or not data.startswith((b'\x00\x00\x01',b'\x00\x00\x00\x01')):
+        return False
+    units = re.split(b'\x00\x00\x00?\x01',data)
+    kinds = {u[0] & 31 for u in units if u and not (u[0] & 0x80)}
+    return {7,8}.issubset(kinds) and bool(kinds & {1,5})
+
+
 def save_new(path, data):
     path = Path(path).expanduser()
     if not path.is_absolute() or not path.parent.is_dir():
@@ -115,7 +125,7 @@ def perform(adb, operation, authorized=False, confirmed=False, output=None, file
         raise ValueError('explicit_operation_confirmation_required')
     if not adb or not Path(adb).is_absolute():
         raise ValueError('official_adb_unavailable')
-    needs_output = operation in ('screenshot', 'export-download')
+    needs_output = operation in ('screenshot', 'screen-record', 'export-download')
     if needs_output != (output is not None) or (operation == 'export-download') != (filename is not None):
         raise ValueError('operation_arguments')
     if output is not None:
@@ -124,6 +134,8 @@ def perform(adb, operation, authorized=False, confirmed=False, output=None, file
             raise ValueError('new_absolute_output_required')
         if operation == 'screenshot' and out.suffix.lower() != '.png':
             raise ValueError('png_output_required')
+        if operation == 'screen-record' and out.suffix.lower() != '.h264':
+            raise ValueError('h264_output_required')
     if filename is not None and (not BASENAME.fullmatch(filename) or filename in ('.','..')):
         raise ValueError('download_basename_required')
     report = {'schema':'moobee.adb.servicing.v1','operation':operation,
@@ -161,6 +173,12 @@ def perform(adb, operation, authorized=False, confirmed=False, output=None, file
         data = pinned('exec-out','screencap','-p',limit=PNG_LIMIT,timeout=20)
         if not png_valid(data): raise ValueError('invalid_or_unavailable_png')
         save_new(output,data); report['bytes'] = len(data)
+    elif operation == 'screen-record':
+        # Standard Android screen recorder; fixed short duration, no security overrides.
+        data = pinned('exec-out','screenrecord','--output-format=h264','--time-limit','10','-',limit=VIDEO_LIMIT,timeout=25)
+        if not annex_b_header(data): raise ValueError('recording_unavailable_or_invalid')
+        save_new(output,data); report['bytes'] = len(data)
+        report['status'] = 'recording_saved_unverified_playback'
     elif operation == 'export-download':
         # Only a user-selected ordinary file in primary shared Download storage.
         # Never browse private app directories, follow a different canonical path or accept a shell fragment.

@@ -443,3 +443,18 @@ recovery page or Samsung account help; Samsung account recovery is distinct
 from Google FRP. The owner enters credentials only on official sites. Existing
 recovery sessions remain unchanged and no bypass is supported. See the roadmap
 and physical acceptance kit for pending automation and physical gates.
+
+### v0.41.0 native servicing and reference assessment
+
+The ADB servicing workspace now exposes the existing native full read-only
+Android diagnostics (including ordinary app inventory and cancellation) after
+current owner authorization. This does not execute the selected CLI command.
+App comparisons show reported version and disabled-state differences only when
+both same-model reports contain the relevant fields. Manual OEM model, CSC and
+full build comparison is reference-only, not permission to install firmware.
+For an authorized normal unlocked phone, the source CLI supports an explicitly
+confirmed ten-second raw H.264 capture (`screen-record`); support and playback
+must be checked on-device. Protected screens remain protected by Android; do not
+capture credentials or verification screens. The destination must be new.
+Mirroring and broader file transfer use owner-approved normal OS/OEM interfaces;
+no integrated mirroring or device writes are added.
