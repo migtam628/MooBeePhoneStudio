@@ -40,18 +40,15 @@ def native_signature_target(path):
     return path, None
 
 
-def verify_macos_signature(bundle, worker, *, release=False):
-    seal = bundle / 'Contents' / '_CodeSignature' / 'CodeResources'
-    if not seal.is_file() or seal.is_symlink() or not seal.stat().st_size:
-        raise RuntimeError('Missing application resource seal / Falta sello de recursos')
-    run(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--verbose=4', bundle])
-    # Resources can contain native code that deep verification does not enumerate.
+def runtime_signature_targets(bundle, worker):
+    """Enumerate fixed bundled Mach-O targets; preserve framework context."""
+    bundle, worker = bundle.resolve(strict=True), worker.resolve(strict=True)
     magic = {bytes.fromhex(x) for x in ('feedface','cefaedfe','feedfacf','cffaedfe',
                                         'cafebabe','bebafeca','cafebabf','bfbafeca')}
     checked = set()
     for path in sorted(worker.parent.rglob('*')):
         if path.is_symlink():
-            if not path.resolve(strict=True).is_relative_to(bundle.resolve()):
+            if not path.resolve(strict=True).is_relative_to(bundle):
                 raise RuntimeError('Runtime link escaped app bundle')
             continue
         if not path.is_file():
@@ -60,20 +57,40 @@ def verify_macos_signature(bundle, worker, *, release=False):
             native = f.read(4) in magic
         if native or path == worker:
             target, version = native_signature_target(path.resolve(strict=True))
-            if not target.is_relative_to(bundle.resolve()):
+            if not target.is_relative_to(bundle):
                 raise RuntimeError('Runtime signature target escaped app bundle')
-            key = (target, version)
-            if key in checked:
-                continue
-            checked.add(key)
-            args = ['/usr/bin/codesign', '--verify', '--strict', '--verbose=4']
-            if target.suffix == '.framework':
-                args.append('--deep')
-                if version is not None:
-                    args.append('--bundle-version=' + version)
-            if release:
-                args += ['-R', 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists']
-            run([*args, target])
+            checked.add((target, version))
+    # Nested libraries before their enclosing frameworks; main app is last.
+    return sorted(checked, key=lambda item: (-len(item[0].parts), str(item[0]), item[1] or ''))
+
+
+def seal_macos_runtime(bundle, worker, identity):
+    """Sign our generated runtime from the inside out; never suppress failures."""
+    options = ['--timestamp=none'] if identity == '-' else ['--timestamp', '--options', 'runtime']
+    for target, version in runtime_signature_targets(bundle, worker):
+        args = ['/usr/bin/codesign', '--force', '--sign', identity, *options]
+        if version is not None:
+            args.append('--bundle-version=' + version)
+        run([*args, target])
+    run(['/usr/bin/codesign', '--force', '--sign', identity, *options, bundle])
+
+
+def verify_macos_signature(bundle, worker, *, release=False):
+    bundle, worker = bundle.resolve(strict=True), worker.resolve(strict=True)
+    seal = bundle / 'Contents' / '_CodeSignature' / 'CodeResources'
+    if not seal.is_file() or seal.is_symlink() or not seal.stat().st_size:
+        raise RuntimeError('Missing application resource seal / Falta sello de recursos')
+    run(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--verbose=4', bundle])
+    # Resources can contain native code that deep verification does not enumerate.
+    for target, version in runtime_signature_targets(bundle, worker):
+        args = ['/usr/bin/codesign', '--verify', '--strict', '--verbose=4']
+        if target.suffix == '.framework':
+            args.append('--deep')
+            if version is not None:
+                args.append('--bundle-version=' + version)
+        if release:
+            args += ['-R', 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists']
+        run([*args, target])
     if release:
         run(['/usr/bin/codesign', '--verify', '--strict', '-R',
              'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists', bundle])

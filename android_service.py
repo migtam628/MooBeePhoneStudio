@@ -63,6 +63,67 @@ def selected_usb(text):
     return row[0]
 
 
+# Optional performance fields: no identifiers, network addresses or security state.
+PERFORMANCE_QUERIES = (('getprop', 'ro.product.cpu.abi'), ('cat', '/proc/meminfo'))
+
+
+def parse_memory(text):
+    if not isinstance(text, str) or len(text) > 65536:
+        return {}
+    fields = {'MemTotal': 'ram_total_bytes', 'MemAvailable': 'ram_available_bytes'}
+    values, seen = {}, set()
+    for line in text.splitlines():
+        key, sep, raw = line.partition(':')
+        if not sep or key not in fields:
+            continue
+        if key in seen:
+            return {}
+        seen.add(key)
+        match = re.fullmatch(r'\s*([0-9]{1,10})\s+kB\s*', raw)
+        if not match:
+            return {}
+        values[fields[key]] = int(match.group(1)) * 1024
+    total = values.get('ram_total_bytes', 0)
+    if not 0 < total <= 1024**4 or values.get('ram_available_bytes', 0) > total:
+        return {}
+    return values
+
+
+def parse_app_versions(text, packages):
+    """Only version codes for the already observed ordinary third-party set."""
+    if not isinstance(text, str) or len(text) > 524288:
+        return None
+    allowed = set(packages)
+    result = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r'package:([A-Za-z][A-Za-z0-9_.]{0,254}) versionCode:([0-9]{1,16})', line)
+        if not match:
+            return None
+        name, number = match.groups()
+        code = int(number)
+        if name not in allowed or name in result or code > 9007199254740991:
+            return None
+        result[name] = code
+    return result if set(result) == allowed else None
+
+
+def performance_details(adb, serial, pinned):
+    detail = {}
+    try:
+        abi = pinned(adb, '-s', serial, 'shell', *PERFORMANCE_QUERIES[0]).strip()
+        if abi in ('arm64-v8a', 'armeabi-v7a', 'armeabi', 'x86', 'x86_64', 'riscv64'):
+            detail['cpu_abi'] = abi
+    except ERRORS:
+        pass
+    try:
+        detail.update(parse_memory(pinned(adb, '-s', serial, 'shell', *PERFORMANCE_QUERIES[1])))
+    except ERRORS:
+        pass
+    return detail
+
+
 def inspect(adb, confirmed, runner=health.run):
     report = {'schema': 'moobee.android.service.v1', 'status': 'not_started',
               'authorization_attested': confirmed is True, 'health': None,
@@ -102,8 +163,9 @@ def inspect(adb, confirmed, runner=health.run):
         if args[:3] != ('-s', serial, 'shell'):
             raise ValueError('scope')
         allowed = [('dumpsys', 'battery'), ('df', '-k', '/data'), ('df', '-k'),
-                   ('pm', 'list', 'packages', '-3')]
+                   ('pm', 'list', 'packages', '-3'), ('pm', 'list', 'packages', '-3', '--show-versioncode')]
         allowed += [('getprop', prop) for prop in PROPERTIES.values()]
+        allowed += list(PERFORMANCE_QUERIES)
         if args[3:] not in allowed:
             raise ValueError('operation')
         response = runner(adb, *args)
@@ -130,16 +192,28 @@ def inspect(adb, confirmed, runner=health.run):
                 report['apps'] = sorted(set(rows))
         except ERRORS:
             pass
+        if report['apps']:
+            try:
+                versions = parse_app_versions(pinned(adb, '-s', serial, 'shell', 'pm', 'list', 'packages', '-3', '--show-versioncode'), report['apps'])
+                if versions is not None:
+                    report['app_versions'] = versions
+            except ERRORS:
+                pass
+        performance = performance_details(adb, serial, pinned)
+        if performance:
+            report['performance'] = performance
         if changed or selected_usb(runner(adb, 'devices', '-l')) != serial:
             raise ValueError('device changed')
     except ERRORS:
         report.pop('battery_detail', None)
+        report.pop('performance', None)
+        report.pop('app_versions', None)
         report.update(status='device_changed_or_failed', health=None, metadata={}, apps=None)
         return report
     if report['health']['battery_status'] != 'ok':
         report.pop('battery_detail', None)
     complete = report['health']['status'] == 'ok' and len(report['metadata']) == len(PROPERTIES) and report['apps'] is not None
-    any_result = report['health']['status'] in ('ok', 'partial') or bool(report['metadata']) or report['apps'] is not None
+    any_result = report['health']['status'] in ('ok', 'partial') or bool(report['metadata']) or report['apps'] is not None or bool(report.get('performance'))
     report['status'] = 'ok' if complete else 'partial' if any_result else 'diagnostic_failed'
     return report
 

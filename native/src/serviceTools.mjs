@@ -1,5 +1,5 @@
 // Local inspection only: no extraction, installation, device access or network.
-export async function inspectZip(file) {
+export async function inspectZip(file, apkReview=false) {
  if (!file || !Number.isSafeInteger(file.size) || file.size < 22) throw Error('invalid_archive');
  const read = async (start,end) => {
   const bytes = await file.slice(start,end).arrayBuffer();
@@ -29,6 +29,7 @@ export async function inspectZip(file) {
  if(count>10000||size>8388608)throw Error('unsupported_archive');
  if(offset+size!==directoryEnd)throw Error('invalid_archive');
  const dir=await read(offset,offset+size);let p=0,compressed=0,expanded=0,encrypted=0,unsafe=0;
+ const apk={manifest:0,dex:0,nativeAbis:new Set(),v1Metadata:0},names=new Set();
  for(let i=0;i<count;i++){
   if(p+46>size||dir.getUint32(p,true)!==0x02014b50)throw Error('invalid_archive');
   let c=dir.getUint32(p+20,true),u=dir.getUint32(p+24,true),local=dir.getUint32(p+42,true);
@@ -43,11 +44,21 @@ export async function inspectZip(file) {
   if(local>=offset||!Number.isSafeInteger(compressed+c)||!Number.isSafeInteger(expanded+u))throw Error('invalid_archive');
   const name=new TextDecoder().decode(new Uint8Array(dir.buffer,p+46,n));
   if(/^[\\/]|^[A-Za-z]:|(?:^|[\\/])\.\.(?:[\\/]|$)|[\x00-\x1f\x7f]/.test(name))unsafe++;
+  if(apkReview){
+   if(names.has(name))throw Error('duplicate_entry');names.add(name);
+   if(name==='AndroidManifest.xml')apk.manifest++;
+   if(/^classes(?:[2-9]|[1-9][0-9]+)?\.dex$/.test(name))apk.dex++;
+   const abi=/^lib\/(arm64-v8a|armeabi-v7a|armeabi|x86|x86_64|riscv64)\/[^/]+\.so$/.exec(name);if(abi)apk.nativeAbis.add(abi[1]);
+   if(/^META-INF\/[^/]+\.(?:RSA|DSA|EC|SF)$/i.test(name))apk.v1Metadata++;
+  }
   if(dir.getUint16(p+8,true)&1)encrypted++;
   compressed+=c;expanded+=u;p=next;
  }
  if(p!==size)throw Error('invalid_archive');
- return {entries:count,compressed,expanded,encrypted,unsafe};
+ const summary={entries:count,compressed,expanded,encrypted,unsafe};
+ if(!apkReview)return summary;
+ if(apk.manifest!==1||encrypted||unsafe)throw Error('invalid_apk');
+ return {...summary,manifestPresent:true,dexEntries:apk.dex,nativeAbis:[...apk.nativeAbis].sort(),v1SignatureMetadata:apk.v1Metadata,signatureStatus:'not_verified'};
 }
 export function modelHint(device,filename){
  if(typeof device!=='string'||typeof filename!=='string'||!/^SM-[A-Z0-9]{3,12}$/i.test(device))return 'unknown';
@@ -57,6 +68,6 @@ export function modelHint(device,filename){
 }
 export function filterApps(apps,query){return (apps??[]).filter(x=>x.toLowerCase().includes(query.trim().toLowerCase()));}
 export function exportService(result,source){
- const {status,metadata,battery,storage,apps,batteryDetail}=result;
- return {schema:'moobee.android.service.v1',authorization_attested:true,device_modified:false,frp_status:'not_determined',status,metadata,apps,...(batteryDetail?{battery_detail:batteryDetail}:{}),health:battery||storage?{schema:'moobee.android.health.v1',device_modified:false,frp_status:'not_determined',battery_status:battery?'ok':'unavailable',storage_status:storage?'ok':'unavailable',battery,storage}:null,export_origin:source==='live'?'live':'imported'};
+ const {status,metadata,battery,storage,apps,batteryDetail,performance,appVersions}=result;
+ return {schema:'moobee.android.service.v1',authorization_attested:true,device_modified:false,frp_status:'not_determined',status,metadata,apps,...(appVersions?{app_versions:appVersions}:{}),...(performance?{performance}:{}),...(batteryDetail?{battery_detail:batteryDetail}:{}),health:battery||storage?{schema:'moobee.android.health.v1',device_modified:false,frp_status:'not_determined',battery_status:battery?'ok':'unavailable',storage_status:storage?'ok':'unavailable',battery,storage}:null,export_origin:source==='live'?'live':'imported'};
 }

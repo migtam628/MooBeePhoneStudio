@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-from distribution_validation import installer_paths, verify_installer, write_checksums
+from distribution_validation import installer_paths, verify_installer, write_checksums, seal_macos_runtime, verify_macos_signature
 
 ROOT = Path(__file__).resolve().parent
 NATIVE = ROOT / 'native'
@@ -80,6 +80,37 @@ def recover_generated(path):
         print('Preserved / Conservado:', dest, flush=True)
 
 
+def create_macos_dmg(bundle, stage, identity, version):
+    """Tauri resource copying may materialize symlinks. Restore the exact
+    generated onedir tree before signing, then create a DMG from that app.
+    Only generated build output is replaced, never an installed application.
+    """
+    app = bundle / 'macos' / 'MooBeePhoneStudio.app'
+    if not app.is_dir() or app.is_symlink():
+        raise RuntimeError('Missing generated macOS app')
+    runtime = app / 'Contents/Resources/runtime/worker'
+    if any(p.is_symlink() for p in (runtime, *runtime.parents)):
+        raise RuntimeError('Unexpected generated runtime symlink')
+    if runtime.exists():
+        shutil.rmtree(runtime)
+    shutil.copytree(stage, runtime, symlinks=True)
+    worker = runtime / 'moobee-worker'
+    seal_macos_runtime(app, worker, identity)
+    # Verify before packaging. Release Gatekeeper acceptance occurs after notarization.
+    verify_macos_signature(app, worker)
+    smoke_worker(worker)
+    dmg_dir = bundle / 'dmg'
+    dmg_dir.mkdir(exist_ok=False)
+    dmg = dmg_dir / f'MooBeePhoneStudio_{version}_aarch64.dmg'
+    with tempfile.TemporaryDirectory(prefix='moobee-dmg-') as tmp:
+        root = Path(tmp)
+        shutil.copytree(app, root / app.name, symlinks=True)
+        (root / 'Applications').symlink_to('/Applications', target_is_directory=True)
+        subprocess.run(['/usr/bin/hdiutil', 'create', '-volname', 'MooBeePhoneStudio',
+                        '-srcfolder', str(root), '-format', 'UDZO', str(dmg)], check=True, timeout=600)
+    return dmg
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--worker-only', action='store_true')
@@ -135,8 +166,11 @@ def main(argv=None):
                 env.pop(key, None)
             env['APPLE_SIGNING_IDENTITY'] = identity
         subprocess.run([npm, 'run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.distribution.conf.json',
-                        '--features', 'bundled-worker', '--bundles', TARGETS[sys.platform]], cwd=NATIVE, env=env, check=True)
+                        '--features', 'bundled-worker', '--bundles', 'app' if sys.platform == 'darwin' else TARGETS[sys.platform]], cwd=NATIVE, env=env, check=True)
         bundle = TAURI/'target'/'release'/'bundle'
+        if sys.platform == 'darwin':
+            version = json.loads((TAURI/'tauri.conf.json').read_text())['version']
+            create_macos_dmg(bundle, stage, identity, version)
         paths = verify_bundles(bundle, sys.platform)
         for path in paths:
             if args.macos_release:

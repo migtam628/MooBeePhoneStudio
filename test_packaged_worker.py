@@ -90,3 +90,29 @@ class PackagedWorkerTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 build_distribution.main([])
             process.assert_not_called()
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX symlink fixture')
+    def test_macos_dmg_preserves_generated_runtime_links_before_signing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            bundle = root/'bundle'
+            app = bundle/'macos/MooBeePhoneStudio.app'
+            runtime = app/'Contents/Resources/runtime/worker'
+            runtime.mkdir(parents=True)
+            (runtime/'old').write_bytes(b'old')
+            stage = root/'stage'; stage.mkdir()
+            (stage/'moobee-worker').write_bytes(b'worker')
+            (stage/'alias').symlink_to('moobee-worker')
+            def sign(a, w, identity):
+                self.assertEqual(a,app); self.assertEqual(identity,'-')
+                self.assertFalse((runtime/'old').exists())
+                self.assertTrue((runtime/'alias').is_symlink())
+                self.assertEqual(w.read_bytes(),b'worker')
+            def image(args, **kwargs):
+                src = Path(args[args.index('-srcfolder')+1])
+                self.assertTrue((src/app.name/'Contents/Resources/runtime/worker/alias').is_symlink())
+                Path(args[-1]).write_bytes(b'image')
+            with patch('build_distribution.seal_macos_runtime',side_effect=sign) as sealed, patch('build_distribution.verify_macos_signature') as verified, patch('build_distribution.smoke_worker') as smoke, patch('build_distribution.subprocess.run',side_effect=image):
+                dmg=build_distribution.create_macos_dmg(bundle,stage,'-','0.38.0')
+                sealed.assert_called_once(); verified.assert_called_once(); smoke.assert_called_once()
+                self.assertTrue(dmg.is_file())

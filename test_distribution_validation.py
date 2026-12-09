@@ -87,7 +87,7 @@ class DistributionValidationTests(unittest.TestCase):
     def test_signature_requires_resource_seal_before_execution(self):
         from distribution_validation import verify_macos_signature
         with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp)/'MooBeePhoneStudio.app'
+            app = Path(tmp).resolve()/'MooBeePhoneStudio.app'
             worker = app/'Contents/Resources/runtime/worker/moobee-worker'
             worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
             with patch('distribution_validation.run') as command:
@@ -99,7 +99,7 @@ class DistributionValidationTests(unittest.TestCase):
         from distribution_validation import verify_macos_signature
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp)/'MooBeePhoneStudio.app'
+            app = Path(tmp).resolve()/'MooBeePhoneStudio.app'
             worker = app/'Contents/Resources/runtime/worker/moobee-worker'
             worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
             library = worker.parent/'runtime.dylib'; library.write_bytes(bytes.fromhex('cffaedfe'))
@@ -115,7 +115,7 @@ class DistributionValidationTests(unittest.TestCase):
     def test_signature_failure_prevents_smoke(self):
         from distribution_validation import verify_macos_signature
         with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp)/'MooBeePhoneStudio.app'
+            app = Path(tmp).resolve()/'MooBeePhoneStudio.app'
             worker = app/'Contents/Resources/runtime/worker/moobee-worker'
             worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
             seal = app/'Contents/_CodeSignature/CodeResources'
@@ -130,7 +130,7 @@ class DistributionValidationTests(unittest.TestCase):
         from distribution_validation import verify_macos_signature
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp)/'MooBeePhoneStudio.app'
+            app = Path(tmp).resolve()/'MooBeePhoneStudio.app'
             worker = app/'Contents/Resources/runtime/worker/moobee-worker'
             worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
             framework = worker.parent/'_internal/Python.framework'
@@ -151,7 +151,7 @@ class DistributionValidationTests(unittest.TestCase):
         from distribution_validation import verify_macos_signature
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp)/'MooBeePhoneStudio.app'
+            app = Path(tmp).resolve()/'MooBeePhoneStudio.app'
             worker = app/'Contents/Resources/runtime/worker/moobee-worker'
             worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
             framework = worker.parent/'Python.framework'
@@ -164,3 +164,20 @@ class DistributionValidationTests(unittest.TestCase):
             with patch('distribution_validation.run', side_effect=verify), patch('distribution_validation.subprocess.run') as gate:
                 with self.assertRaises(subprocess.CalledProcessError): verify_macos_signature(app, worker)
                 gate.assert_not_called()
+
+    def test_runtime_signs_inner_code_before_framework_and_outer_app(self):
+        from distribution_validation import seal_macos_runtime
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp).resolve()/'MooBeePhoneStudio.app'
+            worker = app/'Contents/Resources/runtime/worker/moobee-worker'
+            worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
+            framework = worker.parent/'Python.framework'
+            version = framework/'Versions/3.12'; version.mkdir(parents=True)
+            (version/'Python').write_bytes(bytes.fromhex('cffaedfe'))
+            helper = version/'helper.dylib'; helper.write_bytes(bytes.fromhex('cffaedfe'))
+            with patch('distribution_validation.run') as command:
+                seal_macos_runtime(app, worker, '-')
+            args = [c.args[0] for c in command.call_args_list]
+            self.assertEqual(args[-1][-1], app)
+            self.assertLess(next(i for i,a in enumerate(args) if a[-1]==helper),next(i for i,a in enumerate(args) if a[-1]==framework))
+            self.assertTrue(any(a[-1]==framework and '--bundle-version=3.12' in a for a in args))

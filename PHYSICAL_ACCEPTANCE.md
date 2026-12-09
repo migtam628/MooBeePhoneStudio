@@ -43,3 +43,16 @@ Report build version/commit, platform and architecture, package type, checksum r
 - In Host Diagnostics, authorize the session, scan detailed USB inventory before and after connecting an ordinary unlocked phone, and confirm the expected VID/PID group count changes. Do not infer device identity or protocol support from the group.
 - Run authorized Android service diagnostics, verify storage percentages against reported byte counts, export a report and compare it with a same-model report. Reject different-model reports. Confirm the OEM reference comparison rejects a near-match variant. No device changes are required.
 - Compare optional battery charge-counter and cycle-count values only when actually reported by the device; unavailable fields must remain blank. Disconnect during a scan and confirm that the partial evidence is discarded. Verify that charging-source flags and exported JSON agree with the report.
+
+### v0.38.0 additions
+- On Apple Silicon, build the candidate and capture the inner framework and outer
+  signature verification logs. Verify the actual mounted DMG before installing;
+  record Gatekeeper result separately from ad-hoc signature integrity. Do not
+  disable security protections.
+- With one normally unlocked, already-authorized USB phone, verify reported CPU
+  ABI, total/available RAM and ordinary third-party app version codes. Missing
+  metrics must remain unavailable. Disconnect during a scan; stale results must
+  not appear. Export and re-import the service JSON to verify optional fields.
+- Inspect a benign local APK and verify that the UI reports only directory metadata,
+  not a cryptographic signature verdict. Use the official SDK apksigner separately
+  for actual signature verification. No device modifications.

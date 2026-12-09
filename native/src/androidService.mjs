@@ -21,5 +21,20 @@ export function parseService(raw){
   for(const [k,v] of Object.entries(d)){if(Object.hasOwn(bounds,k)&&validInt(v,0,bounds[k])||flags.includes(k)&&typeof v==='boolean')detail[k]=v;else throw Error('battery_detail');}
   if(Object.keys(detail).length)result.batteryDetail=detail;
  }
+ if(r.app_versions!==undefined){
+  const v=r.app_versions;if(!['ok','partial'].includes(r.status)||!apps||!v||typeof v!=='object'||Array.isArray(v))throw Error('app_versions');
+  const keys=Object.keys(v),names=new Set(apps);if(keys.length!==names.size||keys.some(k=>!names.has(k)||!validInt(v[k],0,Number.MAX_SAFE_INTEGER)))throw Error('app_versions');
+  result.appVersions=Object.fromEntries(keys.map(k=>[k,v[k]]));
+ }
+ if(r.performance!==undefined){
+  const p=r.performance;if(!['ok','partial'].includes(r.status)||!p||typeof p!=='object'||Array.isArray(p))throw Error('performance');
+  const detail={};for(const [k,v] of Object.entries(p)){
+   if(k==='cpu_abi'&&['arm64-v8a','armeabi-v7a','armeabi','x86','x86_64','riscv64'].includes(v))detail[k]=v;
+   else if(k==='ram_total_bytes'&&validInt(v,1,1099511627776)||k==='ram_available_bytes'&&validInt(v,0,1099511627776))detail[k]=v;
+   else throw Error('performance');
+  }
+  if(Object.hasOwn(detail,'ram_available_bytes')&&(!detail.ram_total_bytes||detail.ram_available_bytes>detail.ram_total_bytes))throw Error('performance');
+  result.performance=detail;
+ }
  return result;
 }

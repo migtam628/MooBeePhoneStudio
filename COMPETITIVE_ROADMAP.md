@@ -12,3 +12,20 @@ Scope: normal unlocked, owner-authorized mobile device diagnostics and manufactu
 | Technician workflow | Encrypted local vault, portable backups, bilingual UI | Installed-profile persistence, report and queue improvements, device matrix, recovery documentation, signed distribution |
 
 Unimplemented features remain tracked, not marked complete. No anti-theft bypass, FRP removal or security-state modification is included in the parity target.
+
+## v0.38.0 increment and remaining gates
+
+- Distribution: three path-alias-sensitive signature fixtures corrected; candidate
+  preserves the generated worker layout and signs nested code before the outer
+  app, then verifies both the staged app and actual mounted DMG. macOS CI and
+  Developer ID notarization remain pending; no signature failures are ignored.
+- Diagnostics: optional CPU ABI, RAM total/available and exact ordinary app
+  version codes, with bounded validation and same-device pinning. Physical A13
+  acceptance remains pending. CPU load, thermal sensors beyond battery, network
+  diagnostics, richer Samsung profiles, USB interface/driver details remain open.
+- APK: local bounded directory inspection implemented; real cryptographic signature
+  verification requires official SDK apksigner (manual path documented). Binary
+  manifest metadata, native integration of the verifier, and application writes
+  remain open; no arbitrary commands or security-state changes.
+- Firmware and technician workflow: existing functions preserved; all previous
+  outstanding acceptance items remain tracked.

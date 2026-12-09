@@ -10,8 +10,11 @@ class ServiceTests(unittest.TestCase):
         cmd=args[4:]
         if cmd == ('dumpsys','battery'): return 'level: 100\nhealth: 2\n'
         if cmd == ('df','-k','/data'): return 'vol 1000 400 600 40% /data\n'
+        if cmd==('getprop','ro.product.cpu.abi'): return 'arm64-v8a\n'
+        if cmd==('cat','/proc/meminfo'): return 'MemTotal: 4096000 kB\nMemAvailable: 2048000 kB\n'
         if cmd[0]=='getprop' and cmd[1] in PROPERTIES.values(): return 'sample\n'
         if cmd==('pm','list','packages','-3'): return 'package:com.example.app\n'
+        if cmd==('pm','list','packages','-3','--show-versioncode'): return 'package:com.example.app versionCode:42\n'
         self.fail('Unexpected command')
     def test_complete(self):
         r=inspect('adb',True,self.runner)
@@ -61,5 +64,32 @@ class ServiceTests(unittest.TestCase):
             return self.runner(*args)
         r=inspect('adb',True,runner)
         self.assertEqual(r['status'],'device_changed_or_failed');self.assertNotIn('battery_detail',r)
+
+    def test_reported_performance_only(self):
+        r = inspect('adb', True, self.runner)
+        self.assertEqual(r['performance'], {'cpu_abi':'arm64-v8a','ram_total_bytes':4194304000,'ram_available_bytes':2097152000})
+
+    def test_bad_memory_fails_closed(self):
+        from android_service import parse_memory
+        for text in ('MemAvailable: 1 kB','MemTotal: 2 kB\nMemAvailable: 3 kB','MemTotal: 1 kB\nMemTotal: 2 kB','MemTotal: 3 MB'):
+            self.assertEqual(parse_memory(text), {})
+
+    def test_performance_query_device_change_discards_report(self):
+        switched=[]
+        def runner(*args):
+            if args[-2:]==('cat','/proc/meminfo'):
+                switched.append(True)
+            if switched and args[1:]==('devices','-l'):
+                return 'other device usb:2\n'
+            return self.runner(*args)
+        r=inspect('adb',True,runner)
+        self.assertEqual(r['status'],'device_changed_or_failed')
+        self.assertNotIn('performance',r)
+
+    def test_app_versions_match_exact_inventory(self):
+        from android_service import parse_app_versions
+        self.assertEqual(inspect('adb',True,self.runner)['app_versions'],{'com.example.app':42})
+        for raw in ('package:com.other.app versionCode:2','package:com.example.app versionCode:-1','package:com.example.app versionCode:2\npackage:com.example.app versionCode:3',''):
+            self.assertIsNone(parse_app_versions(raw,['com.example.app']))
 
 if __name__=='__main__': unittest.main()

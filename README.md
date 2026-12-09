@@ -349,3 +349,28 @@ and comparison with an operator-entered OEM model reference. These are inventory
 and evidence comparisons, not app installation/removal, firmware compatibility
 certification or recovery. The health backend, ACL, worker and vault are unchanged.
 Physical acceptance and native build validation remain separate requirements.
+
+### v0.38.0 diagnostic and packaging candidate
+
+macOS distribution now builds the intermediate Tauri app, restores the exact
+PyInstaller runtime tree with symlinks preserved, signs its native code from the
+inside out, verifies the complete app, then creates a DMG with `hdiutil` and
+strictly verifies the mounted image again. The v0.37 CI framework failure and
+cross-platform path-alias fixture failures motivated this change. The hypothesis
+that resource copying damaged framework layout requires actual macOS CI evidence.
+Developer ID signing and notarization gates remain in force for public releases.
+
+The authorized normal-use Android report adds optional reported CPU ABI, RAM total
+and available bytes, and version codes only for the exact third-party package
+inventory. Unsupported or inconsistent responses remain unavailable; all commands
+are fixed, pinned to the same authorized USB device, and read-only. No CPU load,
+SoC temperature, network metrics or app modifications are claimed. The v1.2
+health module, USB engine, Windows ACL and encrypted vault remain unchanged.
+
+Local APK review shows bounded ZIP directory metadata, declared manifest and DEX
+entries, declared native-library ABIs and v1 signature metadata. It does not parse
+binary XML or verify signatures or payloads. To verify an APK offline with the
+installed official Android SDK Build Tools, use `apksigner verify --verbose
+--print-certs app.apk` and independently compare the expected signer certificate.
+No APK installation or device access is performed by this reviewer. Actual SDK
+signature verification and physical acceptance are still outstanding.

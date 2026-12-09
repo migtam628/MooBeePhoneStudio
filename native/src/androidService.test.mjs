@@ -7,3 +7,14 @@ test('actual health counters can be displayed',()=>{const r=parse(fixture);asser
 test('reject changed device or unauthorized claims',()=>{for(const r of [{...fixture,authorization_attested:false},{...fixture,device_modified:true},{...fixture,frp_status:'removed'},{...fixture,status:'device_changed_or_failed'}])assert.throws(()=>parse(r));});
 test('reject malformed app inventory and storage counters',()=>{assert.throws(()=>parse({...fixture,apps:['x;command']}));assert.throws(()=>parse({...fixture,health:{...fixture.health,storage:{total_bytes:1,used_bytes:1,available_bytes:1}}}));});
 test('optional battery details validate and remain distinct from health',()=>{const d={cycle_count:42,charge_counter_uah:3200000,usb_powered:false};assert.deepEqual(parse({...fixture,battery_detail:d}).batteryDetail,d);assert.throws(()=>parse({...fixture,battery_detail:{cycle_count:-1}}));assert.throws(()=>parse({...fixture,battery_detail:{health_percent:100}}));});
+
+test('optional CPU and RAM metrics preserve validated aggregate values',()=>{
+ const performance={cpu_abi:'arm64-v8a',ram_total_bytes:4096,ram_available_bytes:2048};
+ assert.deepEqual(parse({...fixture,performance}).performance,performance);
+ for(const bad of [{cpu_abi:'unknown'},{ram_available_bytes:1},{ram_total_bytes:4096,ram_available_bytes:4097},{serial:'secret'}])assert.throws(()=>parse({...fixture,performance:bad}));
+});
+
+test('version codes require exact ordinary inventory match',()=>{
+ assert.deepEqual(parse({...fixture,app_versions:{'com.example.app':42}}).appVersions,{'com.example.app':42});
+ for(const v of [{},{'com.other.app':1},{'com.example.app':-1}])assert.throws(()=>parse({...fixture,app_versions:v}));
+});
