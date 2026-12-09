@@ -93,3 +93,10 @@ approved OEM mirroring and normal USB file transfer remain guided. No native
 screen capture, mirroring process, arbitrary commands, automated app writes,
 security-state changes, firmware flashing or recovery circumvention. All earlier
 backlog and physical acceptance gates remain open where not explicitly tested.
+
+## v0.50.0 — consolidated development candidate, increment A
+
+- Existing native read-only diagnostic worker now parses optional swap total/free from the already authorized, pinned meminfo query; GUI and JSON validation preserve absent versus reported zero. No new ADB command, permission or worker entry point.
+- Native app inventory has reported-disabled state filters. App changes remain owner-controlled through normal Settings/Play Store; no automatic app writes.
+- Native APK evidence review imports bounded SDK JSON and hashes the local APK using existing chunked SHA-256; digest and size must match before reported signature/manifest display. Imported evidence is not independently authenticated; no SDK execution or installation permission. Independent signer reference is optional and multi-signer input cannot satisfy a single reference.
+- Existing screen and public Download operations remain source-only; mirroring/MTP, APK SDK execution in packaged UI, OEM trusted catalog/rollback assessment, official recovery completion and installed physical acceptance remain outstanding. No anti-theft changes, arbitrary commands, firmware flashing or production release. CI and hardware acceptance must be recorded separately.

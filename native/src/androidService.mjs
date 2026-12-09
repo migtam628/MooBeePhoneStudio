@@ -31,9 +31,11 @@ export function parseService(raw){
   const detail={};for(const [k,v] of Object.entries(p)){
    if(k==='cpu_abi'&&['arm64-v8a','armeabi-v7a','armeabi','x86','x86_64','riscv64'].includes(v))detail[k]=v;
    else if(k==='ram_total_bytes'&&validInt(v,1,1099511627776)||k==='ram_available_bytes'&&validInt(v,0,1099511627776))detail[k]=v;
+   else if(['swap_total_bytes','swap_free_bytes'].includes(k)&&validInt(v,0,1099511627776))detail[k]=v;
    else throw Error('performance');
   }
   if(Object.hasOwn(detail,'ram_available_bytes')&&(!detail.ram_total_bytes||detail.ram_available_bytes>detail.ram_total_bytes))throw Error('performance');
+  if(Object.hasOwn(detail,'swap_total_bytes')!==Object.hasOwn(detail,'swap_free_bytes')||detail.swap_free_bytes>detail.swap_total_bytes)throw Error('performance');
   result.performance=detail;
  }
  const optional=['thermal_status','network_counters','reported_disabled_apps','samsung_profile'];

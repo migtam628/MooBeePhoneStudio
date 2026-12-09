@@ -71,6 +71,17 @@ class ServiceTests(unittest.TestCase):
         r = inspect('adb', True, self.runner)
         self.assertEqual(r['performance'], {'cpu_abi':'arm64-v8a','ram_total_bytes':4194304000,'ram_available_bytes':2097152000})
 
+    def test_swap_from_existing_native_query(self):
+        from android_service import parse_swap
+        for raw in ('SwapTotal: 1 kB', 'SwapTotal: 1 kB\nSwapFree: 2 kB', 'SwapTotal: 1 kB\nSwapTotal: 2 kB\nSwapFree: 0 kB'):
+            self.assertEqual(parse_swap(raw), {})
+        self.assertEqual(parse_swap('SwapTotal: 0 kB\nSwapFree: 0 kB'), {'swap_total_bytes':0,'swap_free_bytes':0})
+        def runner(*args):
+            if args[-2:] == ('cat','/proc/meminfo'):
+                return 'MemTotal: 4096 kB\nMemAvailable: 2048 kB\nSwapTotal: 1024 kB\nSwapFree: 512 kB'
+            return self.runner(*args)
+        self.assertEqual(inspect('adb',True,runner)['performance']['swap_free_bytes'],524288)
+
     def test_bad_memory_fails_closed(self):
         from android_service import parse_memory
         for text in ('MemAvailable: 1 kB','MemTotal: 2 kB\nMemAvailable: 3 kB','MemTotal: 1 kB\nMemTotal: 2 kB','MemTotal: 3 MB'):

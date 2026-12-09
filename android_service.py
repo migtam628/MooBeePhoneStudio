@@ -166,6 +166,26 @@ def parse_memory(text):
     return values
 
 
+def parse_swap(text):
+    """Optional OS-reported swap totals; absence is not zero."""
+    if not isinstance(text, str) or len(text) > 65536:
+        return {}
+    fields = {'SwapTotal': 'swap_total_bytes', 'SwapFree': 'swap_free_bytes'}
+    values = {}
+    for line in text.splitlines():
+        key, sep, raw = line.partition(':')
+        if not sep or key not in fields:
+            continue
+        field = fields[key]
+        match = re.fullmatch(r'\s*([0-9]{1,10})\s+kB\s*', raw)
+        if field in values or not match:
+            return {}
+        values[field] = int(match.group(1)) * 1024
+    if len(values) != 2 or not 0 <= values['swap_free_bytes'] <= values['swap_total_bytes'] <= 1024**4:
+        return {}
+    return values
+
+
 def parse_app_versions(text, packages):
     """Only version codes for the already observed ordinary third-party set."""
     if not isinstance(text, str) or len(text) > 524288:
@@ -195,7 +215,9 @@ def performance_details(adb, serial, pinned):
     except ERRORS:
         pass
     try:
-        detail.update(parse_memory(pinned(adb, '-s', serial, 'shell', *PERFORMANCE_QUERIES[1])))
+        memory = pinned(adb, '-s', serial, 'shell', *PERFORMANCE_QUERIES[1])
+        detail.update(parse_memory(memory))
+        detail.update(parse_swap(memory))
     except ERRORS:
         pass
     return detail

@@ -108,3 +108,12 @@ manual workflow, not an execution surface. Preserve private outputs locally.
   sensitive captures. Confirm unsupported recording or unplugging saves nothing.
 - Owner-guided screen sharing and USB file transfer are not integrated features.
   Record actual observations; do not claim hardware acceptance from mocks.
+
+## v0.50.0 candidate — increment A
+
+- [ ] On a normally unlocked authorized USB phone, compare reported swap total/free with the OS-visible read-only source; absent values stay unavailable, zero stays zero. Verify JSON export/reimport and disconnect invalidation.
+- [ ] Compare native inventory reported-disabled filters with normal Settings for a benign ordinary app; no system/security changes. Unknown state must not be shown as enabled.
+- [ ] Generate a local SDK report for a benign signed fixture using trusted installed tools; import it and select the exact APK. Verify matching SHA-256 and bytes, then try a different APK and confirm signature evidence is withheld. Compare independently known certificate; verify malformed JSON is rejected and clearing cancels stale results. No installation required.
+- [ ] Repeat existing screen/file/recovery acceptance separately; source CLI and manual workflows are not native device-operation integration.
+
+All new physical items are NOT TESTED until technician evidence is returned. No production release claim.

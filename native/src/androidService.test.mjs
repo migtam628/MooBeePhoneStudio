@@ -25,3 +25,8 @@ test('extended diagnostics round trip, reject inconsistent and private values',(
  const r=parse(data);assert.equal(r.thermalStatus,0);assert.deepEqual(parse(exportService(r,'live')),r);
  for(const patch of [{thermal_status:7},{network_counters:{rx_bytes:1,tx_bytes:2,interface_count:1,ip:'secret'}},{reported_disabled_apps:['com.other.app']},{samsung_profile:{serial:'x'}}])assert.throws(()=>parse({...data,...patch}));
 });
+
+ test('reported swap round trips with zero distinct from missing',()=>{
+ const r=parse({...fixture,performance:{swap_total_bytes:0,swap_free_bytes:0}});assert.deepEqual(parse(exportService(r,'live')),r);
+ for(const performance of [{swap_total_bytes:0},{swap_free_bytes:0},{swap_total_bytes:1,swap_free_bytes:2},{swap_total_bytes:-1,swap_free_bytes:0}])assert.throws(()=>parse({...fixture,performance}));
+});
