@@ -326,3 +326,26 @@ Developer ID requirement and Gatekeeper assessment before checksums are written.
 Credentials are not stored in this repository. This release path requires
 real Apple credentials and macOS acceptance testing; development CI does not
 establish notarization or public release readiness.
+
+### v0.37.0 consolidated diagnostics and macOS validation
+The prior CI (48255632257) sealed and verified the outer app, but failed while
+verifying the Python framework's versioned main executable as a bare Mach-O.
+The verifier now checks that executable in its containing framework's versioned
+bundle context (`--bundle-version`), retains strict deep verification, verifies
+other Mach-O files independently, and requires Developer ID checks in release
+mode. Failed checks still prevent installer acceptance. Actual macOS CI must
+confirm the correction; ad-hoc signing is not public-release authorization.
+
+Host diagnostics now offers an explicitly requested, authorized native USB
+snapshot grouped by VID/PID and device class (maximum 4096 host records). No
+serial numbers, paths, device opening or transfers; Samsung VID is a vendor hint,
+not a device identity, capability or operating mode. Existing count polling is
+unchanged. Android service also parses optional reported cycle count, charge counter and
+charging-source flags from the already permitted battery response (no new ADB
+queries). Missing or ambiguous metrics are not estimated. It adds derived
+storage percentages, local comparison
+of validated application-inventory reports for matching model/manufacturer,
+and comparison with an operator-entered OEM model reference. These are inventory
+and evidence comparisons, not app installation/removal, firmware compatibility
+certification or recovery. The health backend, ACL, worker and vault are unchanged.
+Physical acceptance and native build validation remain separate requirements.

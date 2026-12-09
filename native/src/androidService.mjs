@@ -14,5 +14,12 @@ export function parseService(raw){
  if(h.storage_status==='ok'){const s=h.storage;if(!s||!validInt(s.total_bytes,1,Number.MAX_SAFE_INTEGER)||!validInt(s.used_bytes,0,s.total_bytes)||!validInt(s.available_bytes,0,s.total_bytes)||s.used_bytes+s.available_bytes>s.total_bytes)throw Error('storage');storage={total_bytes:s.total_bytes,used_bytes:s.used_bytes,available_bytes:s.available_bytes};}}
  if(!['ok','partial'].includes(r.status)&&(battery||storage||apps!==null||Object.keys(metadata).length))throw Error('inconsistent');
  if(r.status==='ok'&&(!battery||!storage||apps===null||Object.keys(metadata).length!==fields.length))throw Error('incomplete');
- return {status:r.status,metadata,battery,storage,apps};
+ const result={status:r.status,metadata,battery,storage,apps};
+ if(r.battery_detail!==undefined){
+  const d=r.battery_detail;if(!battery||!d||typeof d!=='object'||Array.isArray(d))throw Error('battery_detail');
+  const bounds={charge_counter_uah:100000000,cycle_count:100000};const flags=['ac_powered','usb_powered','wireless_powered','present'];const detail={};
+  for(const [k,v] of Object.entries(d)){if(Object.hasOwn(bounds,k)&&validInt(v,0,bounds[k])||flags.includes(k)&&typeof v==='boolean')detail[k]=v;else throw Error('battery_detail');}
+  if(Object.keys(detail).length)result.batteryDetail=detail;
+ }
+ return result;
 }

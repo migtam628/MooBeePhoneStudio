@@ -22,6 +22,24 @@ def run(args, **kwargs):
     subprocess.run([str(x) for x in args], check=True, timeout=180, **kwargs)
 
 
+def native_signature_target(path):
+    """Verify a framework's main binary in its versioned bundle context.
+
+    Other Mach-O files (including helpers inside a framework) still get their
+    own verification. Never treat a failed verification as a success.
+    """
+    for framework in path.parents:
+        if framework.suffix != '.framework':
+            continue
+        relative = path.relative_to(framework).parts
+        if (len(relative) == 3 and relative[0] == 'Versions'
+                and relative[1] != 'Current' and relative[2] == framework.stem):
+            return framework, relative[1]
+        if relative == (framework.stem,):
+            return framework, None
+    return path, None
+
+
 def verify_macos_signature(bundle, worker, *, release=False):
     seal = bundle / 'Contents' / '_CodeSignature' / 'CodeResources'
     if not seal.is_file() or seal.is_symlink() or not seal.stat().st_size:
@@ -30,6 +48,7 @@ def verify_macos_signature(bundle, worker, *, release=False):
     # Resources can contain native code that deep verification does not enumerate.
     magic = {bytes.fromhex(x) for x in ('feedface','cefaedfe','feedfacf','cffaedfe',
                                         'cafebabe','bebafeca','cafebabf','bfbafeca')}
+    checked = set()
     for path in sorted(worker.parent.rglob('*')):
         if path.is_symlink():
             if not path.resolve(strict=True).is_relative_to(bundle.resolve()):
@@ -40,10 +59,21 @@ def verify_macos_signature(bundle, worker, *, release=False):
         with path.open('rb') as f:
             native = f.read(4) in magic
         if native or path == worker:
+            target, version = native_signature_target(path.resolve(strict=True))
+            if not target.is_relative_to(bundle.resolve()):
+                raise RuntimeError('Runtime signature target escaped app bundle')
+            key = (target, version)
+            if key in checked:
+                continue
+            checked.add(key)
             args = ['/usr/bin/codesign', '--verify', '--strict', '--verbose=4']
+            if target.suffix == '.framework':
+                args.append('--deep')
+                if version is not None:
+                    args.append('--bundle-version=' + version)
             if release:
                 args += ['-R', 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists']
-            run([*args, path])
+            run([*args, target])
     if release:
         run(['/usr/bin/codesign', '--verify', '--strict', '-R',
              'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists', bundle])

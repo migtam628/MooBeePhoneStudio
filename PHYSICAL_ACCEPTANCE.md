@@ -37,3 +37,9 @@ Verify the installer checksums in the trusted CI artifact before installation. W
 ## Evidence to return
 
 Report build version/commit, platform and architecture, package type, checksum result, checklist outcomes, exact error messages, and sanitized diagnostic JSON if needed. Use synthetic case data. Remove serial numbers, account identifiers, private app lists and passphrases from shared reports. Never send encrypted backup passwords. Do not call a test PASS if it was not performed.
+
+## v0.37.0 additions
+- On macOS, verify the signed mounted app using `codesign --verify --deep --strict --verbose=4` and record Gatekeeper assessment; never disable system protections.
+- In Host Diagnostics, authorize the session, scan detailed USB inventory before and after connecting an ordinary unlocked phone, and confirm the expected VID/PID group count changes. Do not infer device identity or protocol support from the group.
+- Run authorized Android service diagnostics, verify storage percentages against reported byte counts, export a report and compare it with a same-model report. Reject different-model reports. Confirm the OEM reference comparison rejects a near-match variant. No device changes are required.
+- Compare optional battery charge-counter and cycle-count values only when actually reported by the device; unavailable fields must remain blank. Disconnect during a scan and confirm that the partial evidence is discarded. Verify that charging-source flags and exported JSON agree with the report.

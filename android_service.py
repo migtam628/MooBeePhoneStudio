@@ -20,6 +20,36 @@ ERRORS = (OSError, subprocess.SubprocessError, UnicodeError, ValueError)
 PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+')
 
 
+
+def battery_detail(text):
+    """Optional fields from the existing read-only battery response.
+
+    Never guess cycle count, capacity or battery condition from missing fields.
+    """
+    if not isinstance(text, str) or len(text) > 65536 or 'UPDATES STOPPED' in text.upper():
+        return {}
+    numbers = {'charge counter': ('charge_counter_uah', 100_000_000),
+               'cycle count': ('cycle_count', 100_000)}
+    booleans = {'ac powered': 'ac_powered', 'usb powered': 'usb_powered',
+                'wireless powered': 'wireless_powered', 'present': 'present'}
+    result, seen = {}, set()
+    for line in text.splitlines():
+        key, sep, value = line.strip().partition(':')
+        key, value = key.lower(), value.strip()
+        if not sep or key not in numbers and key not in booleans:
+            continue
+        field = numbers[key][0] if key in numbers else booleans[key]
+        if field in seen:
+            result.pop(field, None)
+            continue
+        seen.add(field)
+        if key in numbers and re.fullmatch(r'[0-9]{1,9}', value):
+            if int(value) <= numbers[key][1]:
+                result[field] = int(value)
+        elif key in booleans and value in ('true', 'false'):
+            result[field] = value == 'true'
+    return result
+
 def selected_usb(text):
     rows = [line.split() for line in text.splitlines()
             if line.strip() and not line.startswith(('List of devices', '*'))]
@@ -76,7 +106,12 @@ def inspect(adb, confirmed, runner=health.run):
         allowed += [('getprop', prop) for prop in PROPERTIES.values()]
         if args[3:] not in allowed:
             raise ValueError('operation')
-        return runner(adb, *args)
+        response = runner(adb, *args)
+        if args[3:] == ('dumpsys', 'battery'):
+            detail = battery_detail(response)
+            if detail:
+                report['battery_detail'] = detail
+        return response
 
     try:
         report['health'] = health.inspect(adb, True, pinned)
@@ -98,8 +133,11 @@ def inspect(adb, confirmed, runner=health.run):
         if changed or selected_usb(runner(adb, 'devices', '-l')) != serial:
             raise ValueError('device changed')
     except ERRORS:
+        report.pop('battery_detail', None)
         report.update(status='device_changed_or_failed', health=None, metadata={}, apps=None)
         return report
+    if report['health']['battery_status'] != 'ok':
+        report.pop('battery_detail', None)
     complete = report['health']['status'] == 'ok' and len(report['metadata']) == len(PROPERTIES) and report['apps'] is not None
     any_result = report['health']['status'] in ('ok', 'partial') or bool(report['metadata']) or report['apps'] is not None
     report['status'] = 'ok' if complete else 'partial' if any_result else 'diagnostic_failed'

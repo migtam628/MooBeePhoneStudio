@@ -38,4 +38,28 @@ class ServiceTests(unittest.TestCase):
     def test_missing_adb(self):
         self.assertEqual(inspect(None,True)['status'],'adb_not_installed')
 
+    def test_optional_battery_fields_from_existing_query(self):
+        calls=[]
+        def runner(*args):
+            calls.append(args)
+            if args[-2:]==('dumpsys','battery'):
+                return 'level: 55\ncycle count: 42\nCharge counter: 3200000\nUSB powered: true\nAC powered: false\n'
+            return self.runner(*args)
+        report=inspect('adb',True,runner)
+        self.assertEqual(report['battery_detail'],{'cycle_count':42,'charge_counter_uah':3200000,'usb_powered':True,'ac_powered':False})
+        self.assertEqual(sum(a[-2:]==('dumpsys','battery') for a in calls),1)
+    def test_ambiguous_or_simulated_battery_details_not_reported(self):
+        from android_service import battery_detail
+        self.assertEqual(battery_detail('cycle count: 1\ncycle count: 2\nUSB powered: maybe\nCharge counter: -1'),{})
+        self.assertEqual(battery_detail('(UPDATES STOPPED)\ncycle count: 42'),{})
+    def test_device_change_discards_optional_battery_detail(self):
+        calls=[]
+        def runner(*args):
+            if args[-2:]==('dumpsys','battery'):
+                calls.append(True); return 'level: 55\ncycle count: 42'
+            if calls and args[1:]==('devices','-l'): return 'xyz device usb:2\n'
+            return self.runner(*args)
+        r=inspect('adb',True,runner)
+        self.assertEqual(r['status'],'device_changed_or_failed');self.assertNotIn('battery_detail',r)
+
 if __name__=='__main__': unittest.main()

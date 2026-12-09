@@ -125,3 +125,42 @@ class DistributionValidationTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     verify_macos_signature(app, worker)
                 gate.assert_not_called()
+
+    def test_versioned_framework_is_verified_as_bundle_not_bare_binary(self):
+        from distribution_validation import verify_macos_signature
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)/'MooBeePhoneStudio.app'
+            worker = app/'Contents/Resources/runtime/worker/moobee-worker'
+            worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
+            framework = worker.parent/'_internal/Python.framework'
+            version = framework/'Versions/3.12'
+            version.mkdir(parents=True)
+            binary = version/'Python'; binary.write_bytes(bytes.fromhex('cffaedfe'))
+            helper = version/'helper.dylib'; helper.write_bytes(bytes.fromhex('cffaedfe'))
+            seal = app/'Contents/_CodeSignature/CodeResources'
+            seal.parent.mkdir(); seal.write_bytes(b'seal')
+            with patch('distribution_validation.run') as command, patch('distribution_validation.subprocess.run', return_value=Mock(returncode=0, stdout='', stderr='')):
+                verify_macos_signature(app, worker, release=True)
+                args = [c.args[0] for c in command.call_args_list]
+                self.assertTrue(any(a[-1]==framework and '--bundle-version=3.12' in a and '--deep' in a and '-R' in a for a in args))
+                self.assertTrue(any(a[-1]==helper and '-R' in a for a in args))
+                self.assertFalse(any(a[-1]==binary for a in args))
+
+    def test_framework_failure_still_rejects_package(self):
+        from distribution_validation import verify_macos_signature
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)/'MooBeePhoneStudio.app'
+            worker = app/'Contents/Resources/runtime/worker/moobee-worker'
+            worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
+            framework = worker.parent/'Python.framework'
+            binary = framework/'Versions/3.12/Python'; binary.parent.mkdir(parents=True)
+            binary.write_bytes(bytes.fromhex('cffaedfe'))
+            seal = app/'Contents/_CodeSignature/CodeResources'
+            seal.parent.mkdir(); seal.write_bytes(b'seal')
+            def verify(args):
+                if args[-1] == framework: raise subprocess.CalledProcessError(1, 'codesign')
+            with patch('distribution_validation.run', side_effect=verify), patch('distribution_validation.subprocess.run') as gate:
+                with self.assertRaises(subprocess.CalledProcessError): verify_macos_signature(app, worker)
+                gate.assert_not_called()

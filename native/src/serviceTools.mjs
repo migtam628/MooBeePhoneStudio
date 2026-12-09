@@ -57,6 +57,6 @@ export function modelHint(device,filename){
 }
 export function filterApps(apps,query){return (apps??[]).filter(x=>x.toLowerCase().includes(query.trim().toLowerCase()));}
 export function exportService(result,source){
- const {status,metadata,battery,storage,apps}=result;
- return {schema:'moobee.android.service.v1',authorization_attested:true,device_modified:false,frp_status:'not_determined',status,metadata,apps,health:battery||storage?{schema:'moobee.android.health.v1',device_modified:false,frp_status:'not_determined',battery_status:battery?'ok':'unavailable',storage_status:storage?'ok':'unavailable',battery,storage}:null,export_origin:source==='live'?'live':'imported'};
+ const {status,metadata,battery,storage,apps,batteryDetail}=result;
+ return {schema:'moobee.android.service.v1',authorization_attested:true,device_modified:false,frp_status:'not_determined',status,metadata,apps,...(batteryDetail?{battery_detail:batteryDetail}:{}),health:battery||storage?{schema:'moobee.android.health.v1',device_modified:false,frp_status:'not_determined',battery_status:battery?'ok':'unavailable',storage_status:storage?'ok':'unavailable',battery,storage}:null,export_origin:source==='live'?'live':'imported'};
 }

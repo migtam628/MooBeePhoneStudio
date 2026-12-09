@@ -20,6 +20,24 @@ async fn usb_count(authorized: bool) -> Result<u32, &'static str> {
     }).await.map_err(|_| "unavailable")?
 }
 
+// Host-visible VID/PID and device class groups only. No serials, paths,
+// control transfers, opening devices, or inferred device/lock state.
+#[tauri::command]
+async fn usb_inventory(authorized: bool) -> Result<Vec<(u16, u16, u8, u32)>, &'static str> {
+    if !authorized { return Err("authorization_required"); }
+    tauri::async_runtime::spawn_blocking(|| {
+        use nusb::MaybeFuture;
+        let devices = nusb::list_devices().wait().map_err(|_| "unavailable")?;
+        let mut groups = std::collections::BTreeMap::new();
+        for (i, device) in devices.enumerate() {
+            if i >= 4096 { return Err("inventory_limit"); }
+            let count = groups.entry((device.vendor_id(), device.product_id(), device.class())).or_insert(0u32);
+            *count += 1;
+        }
+        Ok(groups.into_iter().map(|((vid, pid, class), count)| (vid, pid, class, count)).collect())
+    }).await.map_err(|_| "unavailable")?
+}
+
 // Fixed read-only service entry point. The renderer cannot supply commands,
 // arguments, executable paths, or device identifiers.
 const SERVICE_BOOTSTRAP: &str = r#"import sys, types, threading, os
@@ -179,7 +197,7 @@ fn main() {
         let _ = PACKAGED_WORKER.set(path);
         Ok(())
     });
-    builder.invoke_handler(tauri::generate_handler![host_platform, usb_count, android_service, cancel_android_service])
+    builder.invoke_handler(tauri::generate_handler![host_platform, usb_count, usb_inventory, android_service, cancel_android_service])
         .run(tauri::generate_context!())
         .expect("desktop runtime failed");
 }
@@ -223,6 +241,26 @@ mod tests {
     #[test]
     fn unauthorized_scan_is_rejected() {
         assert_eq!(tauri::async_runtime::block_on(super::usb_count(false)), Err("authorization_required"));
+    }
+
+    #[test]
+    fn unauthorized_inventory_is_rejected() {
+        assert_eq!(tauri::async_runtime::block_on(super::usb_inventory(false)), Err("authorization_required"));
+    }
+
+    #[test]
+    fn native_inventory_groups_are_bounded_and_unique() {
+        let rows = tauri::async_runtime::block_on(super::usb_inventory(true)).expect("host USB inventory unavailable");
+        let mut previous = None;
+        let mut total = 0u32;
+        for (vid, pid, class, count) in rows {
+            let key = (vid, pid, class);
+            assert!(previous.map_or(true, |p| p < key));
+            assert!(count > 0);
+            total += count;
+            previous = Some(key);
+        }
+        assert!(total <= 4096);
     }
 
     #[test]
