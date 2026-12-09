@@ -38,6 +38,27 @@ async fn usb_inventory(authorized: bool) -> Result<Vec<(u16, u16, u8, u32)>, &'s
     }).await.map_err(|_| "unavailable")?
 }
 
+// Cached active-configuration interface summaries. No device opens or strings.
+#[tauri::command]
+async fn usb_interface_inventory(authorized: bool) -> Result<Vec<(u16, u16, u8, u8, u8, u32)>, &'static str> {
+    if !authorized { return Err("authorization_required"); }
+    tauri::async_runtime::spawn_blocking(|| {
+        use nusb::MaybeFuture;
+        let devices = nusb::list_devices().wait().map_err(|_| "unavailable")?;
+        let mut groups = std::collections::BTreeMap::new();
+        let mut total = 0usize;
+        for (i, device) in devices.enumerate() {
+            if i >= 4096 { return Err("inventory_limit"); }
+            for interface in device.interfaces() {
+                total += 1;
+                if total > 16384 { return Err("inventory_limit"); }
+                *groups.entry((device.vendor_id(), device.product_id(), interface.class(), interface.subclass(), interface.protocol())).or_insert(0u32) += 1;
+            }
+        }
+        Ok(groups.into_iter().map(|((vid, pid, class, sub, protocol), count)| (vid, pid, class, sub, protocol, count)).collect())
+    }).await.map_err(|_| "unavailable")?
+}
+
 // Fixed read-only service entry point. The renderer cannot supply commands,
 // arguments, executable paths, or device identifiers.
 const SERVICE_BOOTSTRAP: &str = r#"import sys, types, threading, os
@@ -197,7 +218,7 @@ fn main() {
         let _ = PACKAGED_WORKER.set(path);
         Ok(())
     });
-    builder.invoke_handler(tauri::generate_handler![host_platform, usb_count, usb_inventory, android_service, cancel_android_service])
+    builder.invoke_handler(tauri::generate_handler![host_platform, usb_count, usb_inventory, usb_interface_inventory, android_service, cancel_android_service])
         .run(tauri::generate_context!())
         .expect("desktop runtime failed");
 }
@@ -245,6 +266,7 @@ mod tests {
 
     #[test]
     fn unauthorized_inventory_is_rejected() {
+        assert_eq!(tauri::async_runtime::block_on(super::usb_interface_inventory(false)), Err("authorization_required"));
         assert_eq!(tauri::async_runtime::block_on(super::usb_inventory(false)), Err("authorization_required"));
     }
 
@@ -261,6 +283,21 @@ mod tests {
             previous = Some(key);
         }
         assert!(total <= 4096);
+    }
+
+    #[test]
+    fn native_interface_inventory_is_bounded_and_unique() {
+        let rows = tauri::async_runtime::block_on(super::usb_interface_inventory(true)).expect("host interface inventory unavailable");
+        let mut previous = None;
+        let mut total = 0u32;
+        for (vid, pid, class, sub, protocol, count) in rows {
+            let key = (vid, pid, class, sub, protocol);
+            assert!(previous.map_or(true, |p| p < key));
+            assert!(count > 0);
+            total += count;
+            previous = Some(key);
+        }
+        assert!(total <= 16384);
     }
 
     #[test]

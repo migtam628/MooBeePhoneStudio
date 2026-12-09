@@ -12,7 +12,7 @@ import os
 from frp_panel import FrpPanel
 from recovery_session import RecoverySessions
 from frp_lab_panel import LabPanel
-APP_VERSION = "0.38.0"
+APP_VERSION = "0.39.0"
 
 TEXT={
 'en': ['FRP account recovery & diagnostics','Declared model','I have documented owner authorization','Scan USB / ADB','Not scanned','Scanning...','USB inventory','Authorized ADB / firmware','Official recovery and drivers','Google account recovery','Android protection','OEM USB drivers','Samsung USB driver','Platform Tools','Samsung support','Smart Switch','Emergency recovery guide','Enterprise FRP admin help','Pixel support','Motorola support','Xiaomi support','OnePlus support','Export diagnostic report','Confirm owner authorization first.','Scan complete. USB and ADB status:','FRP cannot be inferred from USB or ADB. Official software recovery does not remove FRP.','Observed screen (manual)','Unknown','Google verification','Normal setup / unlocked','Other','Report saved.','Scan failed','Scan in progress','Language','USB vendor match is not proof of phone identity. Driver OK is not proof of ADB access.','Manufacturer','VID:PID','Driver status','Model','Connection','Android','Build','Security patch','Baseband','Sideload/recovery is not authorized ADB shell access. Firmware details require authorized ADB; unknown fields are not guessed.','Select official driver or recovery links below. No automatic installation or flashing.','Report only; no device changes.','Reported USB vendor'],

@@ -56,3 +56,18 @@ Report build version/commit, platform and architecture, package type, checksum r
 - Inspect a benign local APK and verify that the UI reports only directory metadata,
   not a cryptographic signature verdict. Use the official SDK apksigner separately
   for actual signature verification. No device modifications.
+
+## v0.39.0 additions (normal unlocked, owner-authorized phone)
+
+- Verify host cached interface groups (class/subclass/protocol); compare plugged
+  and unplugged results. Empty groups are not proof of missing device support.
+- Run Android service on a single already-authorized SM-A135U. Compare reported
+  thermal status, aggregate counters, codename/board and disabled ordinary apps
+  with device/SDK observations where available. Do not force unsupported fields.
+- Verify report export/re-import, cancellation and disconnect invalidation.
+- Run `apk_sdk_review.py` on a known benign signed test APK with trusted SDK and
+  Java; compare manifest fields and signer digest with the independent test
+  signing certificate; test unsigned/corrupted APK rejection. This is offline;
+  never install the fixtures or use a device as part of the APK test.
+- Recheck installed GUI and vault persistence. Do not disable Gatekeeper/SIP;
+  an ad-hoc DMG is not a notarized public release.

@@ -18,3 +18,10 @@ test('version codes require exact ordinary inventory match',()=>{
  assert.deepEqual(parse({...fixture,app_versions:{'com.example.app':42}}).appVersions,{'com.example.app':42});
  for(const v of [{},{'com.other.app':1},{'com.example.app':-1}])assert.throws(()=>parse({...fixture,app_versions:v}));
 });
+
+import {exportService} from './serviceTools.mjs';
+test('extended diagnostics round trip, reject inconsistent and private values',()=>{
+ const data={...fixture,metadata:{manufacturer:'samsung',model:'SM-A135U'},thermal_status:0,network_counters:{rx_bytes:3,tx_bytes:5,interface_count:1},reported_disabled_apps:['com.example.app'],samsung_profile:{product_device:'a13'}};
+ const r=parse(data);assert.equal(r.thermalStatus,0);assert.deepEqual(parse(exportService(r,'live')),r);
+ for(const patch of [{thermal_status:7},{network_counters:{rx_bytes:1,tx_bytes:2,interface_count:1,ip:'secret'}},{reported_disabled_apps:['com.other.app']},{samsung_profile:{serial:'x'}}])assert.throws(()=>parse({...data,...patch}));
+});

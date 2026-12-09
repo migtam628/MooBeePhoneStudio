@@ -374,3 +374,35 @@ installed official Android SDK Build Tools, use `apksigner verify --verbose
 --print-certs app.apk` and independently compare the expected signer certificate.
 No APK installation or device access is performed by this reviewer. Actual SDK
 signature verification and physical acceptance are still outstanding.
+
+### v0.39.0 — advanced read-only diagnostics and offline SDK review
+
+Run the existing native launcher. Under authorized Android service, optional
+thermal severity (0–6), cumulative non-loopback interface byte counters,
+Samsung product codename and board platform, and reported disabled third-party
+packages appear only if returned and validated. Network counters can double-count
+virtual interfaces and are not speed or billing measurements. Absent or denied
+queries are unavailable; device changes invalidate the full result. Host
+Diagnostics includes cached USB interface class/subclass/protocol groups;
+Windows may omit interfaces. No device opens, protocol inference or transfers.
+
+For actual APK manifest and signature review, install Android SDK Build Tools
+and Java from trusted official sources. From this source checkout, run (absolute
+paths required; choose your installed build-tools version):
+
+```sh
+python3 apk_sdk_review.py /absolute/path/sample.apk \
+  --build-tools /absolute/path/Android/sdk/build-tools/VERSION \
+  --java /absolute/path/java
+```
+
+This source-only CLI uses `aapt2 dump badging` and `java -jar lib/apksigner.jar
+verify --verbose --print-certs` against one private temporary snapshot (maximum
+512 MiB). The JSON includes the snapshot SHA-256, basic manifest metadata and
+verified signer certificate digests when SDK verification succeeds. Optionally
+pass `--expected-signer HEX` from an independently trusted publisher reference;
+a single reference cannot match a multi-signer APK. A valid APK signature does
+not establish publisher identity, safety, or device compatibility. Nonzero
+exit indicates failure or incomplete verification. No ADB or app installation,
+no downloads, no GUI execution of external tools. The SDK wrapper is covered by
+synthetic tests; real SDK acceptance is still required.

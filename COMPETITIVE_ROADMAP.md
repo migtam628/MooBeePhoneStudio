@@ -29,3 +29,27 @@ Unimplemented features remain tracked, not marked complete. No anti-theft bypass
   remain open; no arbitrary commands or security-state changes.
 - Firmware and technician workflow: existing functions preserved; all previous
   outstanding acceptance items remain tracked.
+
+## v0.39.0 increment and remaining gates
+
+- Distribution: v0.38 CI macOS mounted DMG signature checks (outer app, Python
+  framework, other Mach-O and worker) and worker smoke passed; Gatekeeper
+  rejected the ad-hoc candidate as recorded. Keep the packaging implementation
+  unchanged. Developer ID/notarization and installed GUI acceptance remain open.
+- Device diagnostics: optional thermal status, non-loopback interface counters,
+  Samsung-reported product codename/board platform, reported disabled ordinary
+  apps. All queries fixed, subject to existing single authorized USB pinning,
+  cancellation and deadline. No IP/MAC, interface names or sensor names saved.
+  No throughput, true battery capacity, or hardware identity claims. Actual A13
+  field availability, CPU load and deeper sensor/driver diagnostics remain open.
+- USB: separate cached interface class/subclass/protocol groups, no device
+  opens, transfers or string fetch. Windows metadata may be incomplete. Native
+  compile and physical testing pending for this increment.
+- APK: source-only offline SDK review CLI uses trusted installed aapt2 and
+  apksigner.jar on a bounded private copy, reports manifest summary, SHA-256,
+  verification result and signer digests; optional single signer comparison.
+  No APK execution/installation. GUI external tool execution not introduced;
+  SDK integration acceptance requires actual installed tools and signed fixtures.
+- All other outstanding v0.38 work remains open, including application writes,
+  official firmware region/build assessment, multi-device queues, reports, signed
+  public release and physical acceptance. No bypass or security-state changes.

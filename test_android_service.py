@@ -15,6 +15,8 @@ class ServiceTests(unittest.TestCase):
         if cmd[0]=='getprop' and cmd[1] in PROPERTIES.values(): return 'sample\n'
         if cmd==('pm','list','packages','-3'): return 'package:com.example.app\n'
         if cmd==('pm','list','packages','-3','--show-versioncode'): return 'package:com.example.app versionCode:42\n'
+        if cmd in (('dumpsys','thermalservice'),('cat','/proc/net/dev'),('pm','list','packages','-3','-d')):
+            return 'unsupported'
         self.fail('Unexpected command')
     def test_complete(self):
         r=inspect('adb',True,self.runner)
@@ -91,5 +93,44 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(inspect('adb',True,self.runner)['app_versions'],{'com.example.app':42})
         for raw in ('package:com.other.app versionCode:2','package:com.example.app versionCode:-1','package:com.example.app versionCode:2\npackage:com.example.app versionCode:3',''):
             self.assertIsNone(parse_app_versions(raw,['com.example.app']))
+
+    def test_extended_read_only_report(self):
+        def runner(*args):
+            command=args[4:]
+            if command==('getprop','ro.product.manufacturer'): return 'samsung'
+            if command==('getprop','ro.product.model'): return 'SM-A135U'
+            if command==('getprop','ro.product.device'): return 'a13'
+            if command==('getprop','ro.board.platform'): return 'example_board'
+            if command==('dumpsys','thermalservice'): return 'IsStatusOverride: false\nThermal Status: 2\n'
+            if command==('cat','/proc/net/dev'): return 'Inter-| Receive | Transmit\n face |bytes |bytes\n lo: 9 0 0 0 0 0 0 0 9 0 0 0 0 0 0 0\n wlan0: 100 0 0 0 0 0 0 0 200 0 0 0 0 0 0 0\n'
+            if command==('pm','list','packages','-3','-d'): return 'package:com.example.app\n'
+            return self.runner(*args)
+        report=inspect('adb',True,runner)
+        self.assertEqual(report['thermal_status'],2)
+        self.assertEqual(report['network_counters'],{'rx_bytes':100,'tx_bytes':200,'interface_count':1})
+        self.assertEqual(report['reported_disabled_apps'],['com.example.app'])
+        self.assertEqual(report['samsung_profile'],{'product_device':'a13','board_platform':'example_board'})
+        self.assertNotIn('wlan0',str(report))
+
+    def test_extended_parsers_reject_ambiguous_output(self):
+        from android_service import parse_network,parse_thermal,parse_disabled
+        for v in ['Thermal Status: 8','Thermal Status: 1\nThermal Status: 2','IsStatusOverride: true\nThermal Status: 0']:
+            self.assertIsNone(parse_thermal(v))
+        self.assertIsNone(parse_network('permission denied'))
+        self.assertIsNone(parse_network('Receive Transmit\nbytes\nwlan0: 1 2'))
+        self.assertIsNone(parse_disabled('package:com.other.app',['com.example.app']))
+        self.assertIsNone(parse_disabled('package:com.example.app\npackage:com.example.app',['com.example.app']))
+
+    def test_disconnect_during_extra_queries_discards_all(self):
+        switched=[]
+        def runner(*args):
+            if args[-2:]==('dumpsys','thermalservice'):
+                switched.append(True); return 'Thermal Status: 1'
+            if switched and args[1:]==('devices','-l'): return 'other device usb:2\n'
+            return self.runner(*args)
+        report=inspect('adb',True,runner)
+        self.assertEqual(report['status'],'device_changed_or_failed')
+        for key in ('thermal_status','network_counters','reported_disabled_apps','samsung_profile','performance','app_versions'):
+            self.assertNotIn(key,report)
 
 if __name__=='__main__': unittest.main()

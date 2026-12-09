@@ -36,5 +36,11 @@ export function parseService(raw){
   if(Object.hasOwn(detail,'ram_available_bytes')&&(!detail.ram_total_bytes||detail.ram_available_bytes>detail.ram_total_bytes))throw Error('performance');
   result.performance=detail;
  }
+ const optional=['thermal_status','network_counters','reported_disabled_apps','samsung_profile'];
+ if(optional.some(k=>Object.hasOwn(r,k))&&!['ok','partial'].includes(r.status))throw Error('optional_status');
+ if(Object.hasOwn(r,'thermal_status')){if(!validInt(r.thermal_status,0,6))throw Error('thermal');result.thermalStatus=r.thermal_status;}
+ if(Object.hasOwn(r,'network_counters')){const n=r.network_counters;if(!n||Object.keys(n).length!==3||!validInt(n.rx_bytes,0,Number.MAX_SAFE_INTEGER)||!validInt(n.tx_bytes,0,Number.MAX_SAFE_INTEGER)||!validInt(n.interface_count,1,256))throw Error('network');result.networkCounters={rx_bytes:n.rx_bytes,tx_bytes:n.tx_bytes,interface_count:n.interface_count};}
+ if(Object.hasOwn(r,'reported_disabled_apps')){const d=r.reported_disabled_apps;if(!apps||!Array.isArray(d)||d.length>apps.length||new Set(d).size!==d.length||d.some(x=>!apps.includes(x)))throw Error('disabled_apps');result.disabledApps=[...d];}
+ if(Object.hasOwn(r,'samsung_profile')){const p=r.samsung_profile;if(metadata.manufacturer?.toLowerCase()!=='samsung'||!/^SM-[A-Z0-9]{3,12}$/i.test(metadata.model??'')||!p||typeof p!=='object'||Array.isArray(p)||!Object.keys(p).length||Object.entries(p).some(([k,v])=>!['product_device','board_platform'].includes(k)||typeof v!=='string'||!/^[A-Za-z0-9_.-]{1,64}$/.test(v)))throw Error('samsung_profile');result.samsungProfile={...p};}
  return result;
 }

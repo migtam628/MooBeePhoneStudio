@@ -26,3 +26,13 @@ export function compareAppReports(current,baseline){
  const a=new Set(current.apps),b=new Set(baseline.apps);
  return {added:[...a].filter(x=>!b.has(x)).sort(),removed:[...b].filter(x=>!a.has(x)).sort()};
 }
+
+export function parseUsbInterfaces(rows){
+ if(!Array.isArray(rows)||rows.length>16384)throw Error('invalid_interfaces');
+ const seen=new Set();let total=0;
+ return rows.map(row=>{
+  if(!Array.isArray(row)||row.length!==6||row.some((x,i)=>!Number.isSafeInteger(x)||x<0||x>[65535,65535,255,255,255,16384][i])||row[5]===0)throw Error('invalid_interfaces');
+  const key=row.slice(0,5).join(':');total+=row[5];if(seen.has(key)||total>16384)throw Error('invalid_interfaces');seen.add(key);
+  return {key,vid:row[0].toString(16).padStart(4,'0'),pid:row[1].toString(16).padStart(4,'0'),codes:row.slice(2,5).map(x=>x.toString(16).padStart(2,'0')).join('/'),count:row[5]};
+ });
+}

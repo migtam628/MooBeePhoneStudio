@@ -65,6 +65,83 @@ def selected_usb(text):
 
 # Optional performance fields: no identifiers, network addresses or security state.
 PERFORMANCE_QUERIES = (('getprop', 'ro.product.cpu.abi'), ('cat', '/proc/meminfo'))
+EXTRA_QUERIES = (('dumpsys', 'thermalservice'), ('cat', '/proc/net/dev'),
+                 ('pm', 'list', 'packages', '-3', '-d'),
+                 ('getprop', 'ro.product.device'), ('getprop', 'ro.board.platform'))
+
+
+def parse_thermal(text):
+    if not isinstance(text, str) or len(text) > 131072:
+        return None
+    # Do not treat an overridden or unrecognized status as a measurement.
+    if re.search(r'(?im)^\s*(?:IsStatusOverride|Thermal Status Override|StatusOverride)\s*[:=]\s*true\s*$', text):
+        return None
+    rows = re.findall(r'(?im)^\s*Thermal Status:\s*([0-6])\s*$', text)
+    return int(rows[0]) if len(rows) == 1 else None
+
+
+def parse_network(text):
+    # Aggregate OS-visible non-loopback interface counters, not traffic rate.
+    if not isinstance(text, str) or len(text) > 65536:
+        return None
+    lines = text.splitlines()
+    if len(lines) < 3 or 'Receive' not in lines[0] or 'Transmit' not in lines[0] or 'bytes' not in lines[1]:
+        return None
+    seen = set()
+    rx = tx = count = 0
+    for line in lines[2:]:
+        if not line.strip():
+            continue
+        name, sep, data = line.partition(':')
+        name = name.strip()
+        cols = data.split()
+        if not sep or not re.fullmatch(r'[A-Za-z0-9_.-]{1,32}', name) or name in seen or len(cols) != 16 or any(not re.fullmatch(r'[0-9]{1,16}', v) for v in cols):
+            return None
+        seen.add(name)
+        if len(seen) > 256:
+            return None
+        if name != 'lo':
+            rx += int(cols[0]); tx += int(cols[8]); count += 1
+    if not count or max(rx, tx) > 9007199254740991:
+        return None
+    return {'rx_bytes': rx, 'tx_bytes': tx, 'interface_count': count}
+
+
+def parse_disabled(text, packages):
+    if not isinstance(text, str) or len(text) > 524288:
+        return None
+    rows = [line.removeprefix('package:') for line in text.splitlines() if line.strip()]
+    if any(not line.startswith('package:') for line in text.splitlines() if line.strip()) or len(rows) != len(set(rows)) or not set(rows).issubset(packages):
+        return None
+    return sorted(rows)
+
+
+def extra_details(adb, serial, pinned, report):
+    def query(index):
+        try:
+            return pinned(adb, '-s', serial, 'shell', *EXTRA_QUERIES[index])
+        except ERRORS:
+            return None
+    thermal = parse_thermal(query(0))
+    if thermal is not None:
+        report['thermal_status'] = thermal
+    network = parse_network(query(1))
+    if network is not None:
+        report['network_counters'] = network
+    if report['apps'] is not None:
+        disabled = parse_disabled(query(2), report['apps'])
+        if disabled is not None:
+            report['reported_disabled_apps'] = disabled
+    metadata = report['metadata']
+    if metadata.get('manufacturer', '').casefold() == 'samsung' and re.fullmatch(r'SM-[A-Z0-9]{3,12}', metadata.get('model', ''), re.I):
+        profile = {}
+        for i, key in ((3, 'product_device'), (4, 'board_platform')):
+            value = query(i)
+            if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', value.strip()):
+                profile[key] = value.strip()
+        if profile:
+            report['samsung_profile'] = profile
+
 
 
 def parse_memory(text):
@@ -165,7 +242,7 @@ def inspect(adb, confirmed, runner=health.run):
         allowed = [('dumpsys', 'battery'), ('df', '-k', '/data'), ('df', '-k'),
                    ('pm', 'list', 'packages', '-3'), ('pm', 'list', 'packages', '-3', '--show-versioncode')]
         allowed += [('getprop', prop) for prop in PROPERTIES.values()]
-        allowed += list(PERFORMANCE_QUERIES)
+        allowed += list(PERFORMANCE_QUERIES) + list(EXTRA_QUERIES)
         if args[3:] not in allowed:
             raise ValueError('operation')
         response = runner(adb, *args)
@@ -202,18 +279,21 @@ def inspect(adb, confirmed, runner=health.run):
         performance = performance_details(adb, serial, pinned)
         if performance:
             report['performance'] = performance
+        extra_details(adb, serial, pinned, report)
         if changed or selected_usb(runner(adb, 'devices', '-l')) != serial:
             raise ValueError('device changed')
     except ERRORS:
         report.pop('battery_detail', None)
         report.pop('performance', None)
         report.pop('app_versions', None)
+        for key in ('thermal_status', 'network_counters', 'reported_disabled_apps', 'samsung_profile'):
+            report.pop(key, None)
         report.update(status='device_changed_or_failed', health=None, metadata={}, apps=None)
         return report
     if report['health']['battery_status'] != 'ok':
         report.pop('battery_detail', None)
     complete = report['health']['status'] == 'ok' and len(report['metadata']) == len(PROPERTIES) and report['apps'] is not None
-    any_result = report['health']['status'] in ('ok', 'partial') or bool(report['metadata']) or report['apps'] is not None or bool(report.get('performance'))
+    any_result = report['health']['status'] in ('ok', 'partial') or bool(report['metadata']) or report['apps'] is not None or bool(report.get('performance')) or any(k in report for k in ('thermal_status','network_counters','reported_disabled_apps','samsung_profile'))
     report['status'] = 'ok' if complete else 'partial' if any_result else 'diagnostic_failed'
     return report
 
