@@ -1,4 +1,4 @@
-"""Build unsigned native installer candidates for the current OS only."""
+"""Build native installer candidates for the current OS only."""
 import argparse
 import json
 import os
@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from distribution_validation import installer_paths, verify_installer, write_checksums
 
@@ -50,20 +51,70 @@ def verify_bundles(bundle, platform):
     return paths
 
 
+def signing_identity(platform, release, profile, env):
+    if platform != 'darwin':
+        if release or profile:
+            raise RuntimeError('macOS signing options require macOS')
+        return None
+    if release:
+        identity = env.get('APPLE_SIGNING_IDENTITY', '')
+        if not identity.startswith('Developer ID Application:') or not profile:
+            raise RuntimeError('Developer ID identity and --notary-profile required')
+        return identity
+    if profile:
+        raise RuntimeError('--notary-profile requires --macos-release')
+    return '-'
+
+
+def recover_generated(path):
+    # Preserve rather than recursively delete failed output; never follow links.
+    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+        raise RuntimeError('Unsafe generated path / Ruta no segura')
+    if path.exists():
+        if not path.is_dir():
+            raise RuntimeError('Expected generated directory')
+        dest = path.with_name(path.name + '.previous-' + str(time.time_ns()))
+        if dest.exists() or dest.is_symlink():
+            raise RuntimeError('Recovery destination already exists')
+        path.rename(dest)
+        print('Preserved / Conservado:', dest, flush=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--worker-only', action='store_true')
+    parser.add_argument('--repair', action='store_true', help='Explicit npm dependency repair')
+    parser.add_argument('--recover', action='store_true', help='Move existing generated output aside')
+    parser.add_argument('--macos-release', action='store_true', help='Require Developer ID and notarized DMG')
+    parser.add_argument('--notary-profile', help='Existing notarytool keychain profile (not a secret)')
     args = parser.parse_args(argv)
     if sys.platform not in TARGETS:
         parser.error('Unsupported packaging platform')
+    if sys.version_info < (3, 12):
+        parser.error('Python 3.12+ required / Se requiere Python 3.12+')
+    if args.worker_only and (args.macos_release or args.notary_profile):
+        parser.error('Release signing requires full distribution')
+    identity = signing_identity(sys.platform, args.macos_release, args.notary_profile, os.environ)
     import launch
-    if not args.worker_only and (TAURI/'target'/'release'/'bundle').exists():
-        raise RuntimeError('Remove previous generated target/release/bundle directory first')
+    npm = None if args.worker_only else launch.preflight(NATIVE, repair=args.repair)
+    if args.recover:
+        recover_generated(TAURI/'runtime'/'worker')
+        if not args.worker_only:
+            recover_generated(TAURI/'target'/'release'/'bundle')
+    stage = TAURI/'runtime'/'worker'
+    bundle = TAURI/'target'/'release'/'bundle'
+    generated = [stage] if args.worker_only else [stage, bundle]
+    for path in generated:
+        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+            raise RuntimeError('Unsafe generated path / Ruta no segura')
+        if path.exists():
+            raise RuntimeError('Generated output already exists; use --recover / Use --recover: ' + str(path))
     with tempfile.TemporaryDirectory(prefix='moobee-package-') as tmp:
         tmp = Path(tmp)
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir',
                         '--name', 'moobee-worker', '--distpath', str(tmp/'dist'), '--workpath', str(tmp/'work'),
-                        '--specpath', str(tmp), '--paths', str(ROOT), str(ROOT/'packaged_worker.py')], check=True)
+                        '--specpath', str(tmp), '--paths', str(ROOT),
+                        *(['--codesign-identity', identity] if identity and identity != '-' else []), str(ROOT/'packaged_worker.py')], check=True)
         built = tmp/'dist'/'moobee-worker'
         smoke_worker(built/worker_name(sys.platform))
         stage = TAURI/'runtime'/'worker'
@@ -76,17 +127,34 @@ def main(argv=None):
         if args.worker_only:
             print('Packaged worker smoke test passed:', stage)
             return 0
-        npm = launch.preflight(NATIVE)
         env = {**os.environ, 'CARGO_TARGET_DIR': str(TAURI/'target')}
+        if identity:
+            # Use the installed keychain identity; never import credentials implicitly.
+            for key in ('APPLE_CERTIFICATE','APPLE_CERTIFICATE_PASSWORD','APPLE_ID','APPLE_PASSWORD',
+                        'APPLE_TEAM_ID','APPLE_API_KEY','APPLE_API_ISSUER','APPLE_API_KEY_PATH'):
+                env.pop(key, None)
+            env['APPLE_SIGNING_IDENTITY'] = identity
         subprocess.run([npm, 'run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.distribution.conf.json',
                         '--features', 'bundled-worker', '--bundles', TARGETS[sys.platform]], cwd=NATIVE, env=env, check=True)
         bundle = TAURI/'target'/'release'/'bundle'
         paths = verify_bundles(bundle, sys.platform)
         for path in paths:
-            verify_installer(path, sys.platform, smoke_worker)
+            if args.macos_release:
+                subprocess.run(['/usr/bin/xcrun', 'notarytool', 'submit', str(path), '--keychain-profile',
+                                args.notary_profile, '--wait'], check=True, timeout=1800)
+                subprocess.run(['/usr/bin/xcrun', 'stapler', 'staple', str(path)], check=True, timeout=180)
+                subprocess.run(['/usr/bin/xcrun', 'stapler', 'validate', str(path)], check=True, timeout=180)
+            verify_installer(path, sys.platform, smoke_worker, release=args.macos_release)
         write_checksums(bundle, paths)
     return 0
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        print('Packaging failed / Falló empaquetado:', type(error).__name__, file=sys.stderr)
+        # Avoid printing commands containing signing configuration or credentials.
+        if isinstance(error, RuntimeError):
+            print(error, file=sys.stderr)
+        raise SystemExit(1)

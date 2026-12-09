@@ -43,7 +43,8 @@ if (sha256(new Uint8Array()).length !== 32 || md5(new Uint8Array()).length !== 1
 
 def dependencies_ok(native, npm, node):
     for cmd in ([npm, 'ls', '--depth=0', '--include=dev', '--json'],
-                [node, '--input-type=module', '-e', HASH_PROBE]):
+                [node, '--input-type=module', '-e', HASH_PROBE],
+                [npm, 'run', 'tauri', '--', '--version']):
         try:
             if subprocess.run(cmd, cwd=native, capture_output=True, timeout=30).returncode:
                 return False
@@ -61,7 +62,7 @@ def preflight(native, *, repair=False):
     if not dependencies_ok(native, npm, node):
         if not repair:
             raise RuntimeError(message('deps'))
-        if subprocess.run([npm, 'install', '--no-audit', '--no-fund'], cwd=native, timeout=300).returncode:
+        if subprocess.run([npm, 'install', '--include=optional', '--include=dev', '--no-audit', '--no-fund'], cwd=native, timeout=300).returncode:
             raise RuntimeError(message('repair'))
         if not dependencies_ok(native, npm, node):
             raise RuntimeError(message('deps'))

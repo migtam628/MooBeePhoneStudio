@@ -40,7 +40,7 @@ class TestLauncher(unittest.TestCase):
         with patch('launch.tool',return_value='/tool'),patch('launch.dependencies_ok',side_effect=[False,True]) as check,patch('launch.subprocess.run',return_value=Mock(returncode=0)) as run:
             self.assertEqual(launch.preflight(Path('/native'),repair=True),'/tool')
             self.assertEqual(check.call_count,2)
-            self.assertEqual(run.call_args.args[0],['/tool','install','--no-audit','--no-fund'])
+            self.assertEqual(run.call_args.args[0],['/tool','install','--include=optional','--include=dev','--no-audit','--no-fund'])
 
     def test_failed_repair_fails_closed(self):
         with patch('launch.tool',return_value='/tool'),patch('launch.dependencies_ok',return_value=False),patch('launch.subprocess.run',return_value=Mock(returncode=1)):
@@ -60,3 +60,8 @@ class TestLauncher(unittest.TestCase):
             root=Path(tmp); exe=root/'native/src-tauri/target/release/moobee-phone-studio.exe';exe.parent.mkdir(parents=True);exe.touch()
             self.assertEqual(launch.release(root,'/npm',{},build_only=True),0)
             call.assert_called_once()
+
+    def test_missing_tauri_native_binding_detected(self):
+        with patch('launch.subprocess.run', side_effect=[Mock(returncode=0),Mock(returncode=0),Mock(returncode=1)]) as run:
+            self.assertFalse(launch.dependencies_ok(Path('/native'),'/npm','/node'))
+            self.assertEqual(run.call_args.args[0], ['/npm','run','tauri','--','--version'])

@@ -60,3 +60,33 @@ class PackagedWorkerTests(unittest.TestCase):
                 self.assertEqual(build_distribution.verify_bundles(root, 'darwin'), [dmg])
                 smoke.assert_not_called()
             self.assertFalse((root/'macos').exists())
+
+    def test_signing_requires_explicit_release_identity(self):
+        identity = 'Developer ID Application: Example (TEAM)'
+        self.assertEqual(build_distribution.signing_identity('darwin',False,None,{}),'-')
+        self.assertEqual(build_distribution.signing_identity('darwin',True,'profile',{'APPLE_SIGNING_IDENTITY':identity}),identity)
+        for platform, release, profile, env in [('darwin',True,None,{}),('darwin',True,'profile',{'APPLE_SIGNING_IDENTITY':'-'}),('linux',True,'profile',{}),('darwin',False,'profile',{})]:
+            with self.assertRaises(RuntimeError):
+                build_distribution.signing_identity(platform,release,profile,env)
+
+    def test_recovery_preserves_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve()/'worker'
+            path.mkdir(); (path/'fixture').write_bytes(b'keep')
+            build_distribution.recover_generated(path)
+            self.assertFalse(path.exists())
+            preserved = list(path.parent.glob('worker.previous-*'))
+            self.assertEqual(len(preserved),1)
+            self.assertEqual((preserved[0]/'fixture').read_bytes(),b'keep')
+
+    def test_preflight_precedes_build(self):
+        with patch('launch.preflight', side_effect=RuntimeError('dependencies')), patch('build_distribution.subprocess.run') as process:
+            with self.assertRaisesRegex(RuntimeError,'dependencies'):
+                build_distribution.main([])
+            process.assert_not_called()
+
+    def test_packaging_rejects_old_python(self):
+        with patch('build_distribution.sys.version_info',(3,9,13)), patch('build_distribution.subprocess.run') as process:
+            with self.assertRaises(SystemExit):
+                build_distribution.main([])
+            process.assert_not_called()

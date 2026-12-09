@@ -22,7 +22,39 @@ def run(args, **kwargs):
     subprocess.run([str(x) for x in args], check=True, timeout=180, **kwargs)
 
 
-def smoke_extracted(root, platform, smoke):
+def verify_macos_signature(bundle, worker, *, release=False):
+    seal = bundle / 'Contents' / '_CodeSignature' / 'CodeResources'
+    if not seal.is_file() or seal.is_symlink() or not seal.stat().st_size:
+        raise RuntimeError('Missing application resource seal / Falta sello de recursos')
+    run(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--verbose=4', bundle])
+    # Resources can contain native code that deep verification does not enumerate.
+    magic = {bytes.fromhex(x) for x in ('feedface','cefaedfe','feedfacf','cffaedfe',
+                                        'cafebabe','bebafeca','cafebabf','bfbafeca')}
+    for path in sorted(worker.parent.rglob('*')):
+        if path.is_symlink():
+            if not path.resolve(strict=True).is_relative_to(bundle.resolve()):
+                raise RuntimeError('Runtime link escaped app bundle')
+            continue
+        if not path.is_file():
+            continue
+        with path.open('rb') as f:
+            native = f.read(4) in magic
+        if native or path == worker:
+            args = ['/usr/bin/codesign', '--verify', '--strict', '--verbose=4']
+            if release:
+                args += ['-R', 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists']
+            run([*args, path])
+    if release:
+        run(['/usr/bin/codesign', '--verify', '--strict', '-R',
+             'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists', bundle])
+    assessment = subprocess.run(['/usr/sbin/spctl', '--assess', '--type', 'execute', '--verbose=4', str(bundle)],
+                                timeout=90, capture_output=True, text=True)
+    print('Gatekeeper / Evaluación:', assessment.returncode, assessment.stdout, assessment.stderr, flush=True)
+    if release and assessment.returncode:
+        raise RuntimeError('Gatekeeper rejected release / Gatekeeper rechazó la versión')
+
+
+def smoke_extracted(root, platform, smoke, *, release=False):
     if platform == 'darwin':
         # Check the layout of the app on the mounted DMG itself. The bundle
         # executable name is declared in Info.plist and must be a basename.
@@ -42,6 +74,7 @@ def smoke_extracted(root, platform, smoke):
                     or not executable.resolve().is_relative_to(bundle.resolve())
                     or not executable.resolve().is_relative_to(root.resolve())):
                 raise RuntimeError('Invalid macOS app or worker executable')
+        verify_macos_signature(bundle, worker, release=release)
         smoke(worker.resolve())
         return
     worker_name = 'moobee-worker.exe' if platform == 'win32' else 'moobee-worker'
@@ -55,7 +88,7 @@ def smoke_extracted(root, platform, smoke):
     smoke(workers[0].resolve())
 
 
-def verify_installer(path, platform, smoke):
+def verify_installer(path, platform, smoke, *, release=False):
     path = path.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='moobee-verify-') as tmp:
         root = Path(tmp)
@@ -64,7 +97,7 @@ def verify_installer(path, platform, smoke):
             mount.mkdir()
             run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', mount, path], stdout=subprocess.DEVNULL)
             try:
-                smoke_extracted(mount, platform, smoke)
+                smoke_extracted(mount, platform, smoke, release=release)
             finally:
                 run(['hdiutil', 'detach', mount], stdout=subprocess.DEVNULL)
         elif platform == 'linux':

@@ -67,7 +67,9 @@ class DistributionValidationTests(unittest.TestCase):
             info = {'CFBundleIdentifier': 'com.moobee.phonestudio', 'CFBundleExecutable': app.name}
             plist.write_bytes(plistlib.dumps(info))
             calls = []
-            smoke_extracted(root, 'darwin', calls.append)
+            with patch('distribution_validation.verify_macos_signature') as verify:
+                smoke_extracted(root, 'darwin', calls.append)
+                verify.assert_called_once()
             self.assertEqual(calls, [worker.resolve()])
             info['CFBundleExecutable'] = '../outside'
             plist.write_bytes(plistlib.dumps(info))
@@ -81,3 +83,45 @@ class DistributionValidationTests(unittest.TestCase):
                     verify_installer(dmg, 'darwin', None)
                 self.assertEqual(command.call_args_list[0].args[0][:2], ['hdiutil','attach'])
                 self.assertEqual(command.call_args_list[-1].args[0][:2], ['hdiutil','detach'])
+
+    def test_signature_requires_resource_seal_before_execution(self):
+        from distribution_validation import verify_macos_signature
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)/'MooBeePhoneStudio.app'
+            worker = app/'Contents/Resources/runtime/worker/moobee-worker'
+            worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
+            with patch('distribution_validation.run') as command:
+                with self.assertRaisesRegex(RuntimeError, 'resource seal'):
+                    verify_macos_signature(app, worker)
+                command.assert_not_called()
+
+    def test_signature_checks_nested_macho_and_gatekeeper_release(self):
+        from distribution_validation import verify_macos_signature
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)/'MooBeePhoneStudio.app'
+            worker = app/'Contents/Resources/runtime/worker/moobee-worker'
+            worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
+            library = worker.parent/'runtime.dylib'; library.write_bytes(bytes.fromhex('cffaedfe'))
+            seal = app/'Contents/_CodeSignature/CodeResources'
+            seal.parent.mkdir(); seal.write_bytes(b'seal')
+            with patch('distribution_validation.run') as command, patch('distribution_validation.subprocess.run', return_value=Mock(returncode=3, stdout='', stderr='rejected')):
+                verify_macos_signature(app, worker)
+                self.assertIn('--deep', command.call_args_list[0].args[0])
+                self.assertIn(library, [c.args[0][-1] for c in command.call_args_list])
+                with self.assertRaisesRegex(RuntimeError, 'Gatekeeper rejected'):
+                    verify_macos_signature(app, worker, release=True)
+
+    def test_signature_failure_prevents_smoke(self):
+        from distribution_validation import verify_macos_signature
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)/'MooBeePhoneStudio.app'
+            worker = app/'Contents/Resources/runtime/worker/moobee-worker'
+            worker.parent.mkdir(parents=True); worker.write_bytes(b'fixture')
+            seal = app/'Contents/_CodeSignature/CodeResources'
+            seal.parent.mkdir(); seal.write_bytes(b'seal')
+            import subprocess
+            with patch('distribution_validation.run', side_effect=subprocess.CalledProcessError(1, 'codesign')), patch('distribution_validation.subprocess.run') as gate:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    verify_macos_signature(app, worker)
+                gate.assert_not_called()

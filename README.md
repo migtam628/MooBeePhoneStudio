@@ -305,3 +305,24 @@ Packaged GUI ADB lookup is limited to conventional SDK and system locations, not
 ### v0.35.0 distribution acceptance
 
 The macOS verifier checks the mounted DMG rather than the intermediate .app, which Tauri may remove after bundling. It checks the expected application identifier and bundle layout and runs the bundled worker. See `PHYSICAL_ACCEPTANCE.md` for the consolidated acceptance procedure. A successful installer smoke test does not prove GUI or physical hardware operation.
+
+### v0.36.0 macOS signing and packaging
+Use Python 3.12 (CI baseline), then `python build_distribution.py --repair --recover`
+to repair missing native npm dependencies and preserve old generated directories.
+Preflight executes the actual Tauri CLI before PyInstaller runs. Development DMGs
+use explicit ad-hoc signing, verify the mounted app's resource seal and nested
+Mach-O code, and report Gatekeeper assessment. Ad-hoc signatures are not
+Developer ID signatures and do not guarantee acceptance of downloaded apps.
+Do not disable Gatekeeper or SIP.
+
+For a public macOS release, install your Developer ID Application certificate
+in the build machine keychain and configure a notarytool keychain profile
+using Apple's documentation. Set `APPLE_SIGNING_IDENTITY` to the exact
+Developer ID Application identity, then run
+`python build_distribution.py --macos-release --notary-profile YOUR_PROFILE --recover`.
+The worker receives the same signing identity. The DMG is submitted to Apple,
+stapled and validated; the mounted app and native runtime must satisfy the
+Developer ID requirement and Gatekeeper assessment before checksums are written.
+Credentials are not stored in this repository. This release path requires
+real Apple credentials and macOS acceptance testing; development CI does not
+establish notarization or public release readiness.
