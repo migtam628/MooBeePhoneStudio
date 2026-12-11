@@ -117,3 +117,9 @@ manual workflow, not an execution surface. Preserve private outputs locally.
 - [ ] Repeat existing screen/file/recovery acceptance separately; source CLI and manual workflows are not native device-operation integration.
 
 All new physical items are NOT TESTED until technician evidence is returned. No production release claim.
+
+## v0.50.0 increment B
+
+- [ ] Compare independently obtained OEM reference fields and SHA-256 with locally inspected firmware; mismatching model, region or digest must stop the assessment. Missing values must not be interpreted as compatibility. Changing reference fields clears documentary attestations. No flashing or device change.
+- [ ] With owner consent, prepare a synthetic official-support handoff, check no serial, credentials, OTP or documents are recorded, and confirm revocation clears the display. A prepared record does not mean a support request was submitted or recovery completed.
+- [ ] Verify both interfaces in English and Spanish on installed candidate. All physical items remain NOT TESTED pending technician evidence.
