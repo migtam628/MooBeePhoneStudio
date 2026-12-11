@@ -1,0 +1,12 @@
+[package]
+name = "moobee-phone-studio"
+version = "0.50.0"
+edition = "2021"
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = { version = "2", features = [] }
+nusb = "=0.2.9"
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+bundled-worker = []

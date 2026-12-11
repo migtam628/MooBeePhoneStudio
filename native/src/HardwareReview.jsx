@@ -1,0 +1,7 @@
+import React,{useRef,useState} from 'react';
+import {reviewHardware} from './hardwareReport.mjs';
+export default function HardwareReview({lang}) {
+ const es=lang==='es', [data,D]=useState(null),[error,E]=useState(false),generation=useRef(0);
+ async function load(e){const file=e.target.files[0];e.target.value='';const id=++generation.current;D(null);E(false);if(!file)return;try{if(file.size>1048576)throw Error();const v=reviewHardware(await file.text());if(id===generation.current)D(v);}catch{if(id===generation.current)E(true);}}
+ return <div><h3>{es?'Informe de inventario físico':'Physical inventory report'}</h3><div className="actions"><label>{es?'Importar JSON':'Import JSON'}<input type="file" accept=".json,application/json" onChange={load}/></label><button onClick={()=>{++generation.current;D(null);E(false);}}>{es?'Borrar':'Clear'}</button></div>{error?<p role="alert">{es?'Informe inválido':'Invalid report'}</p>:data?<section aria-live="polite">{[[es?'Registros USB':'USB records',data.usb],[es?'Indicadores portátiles':'Portable hints',data.portable],[es?'Interfaces de imagen':'Imaging-class interfaces',data.imaging]].map(([name,value])=><article key={name}>{name}<strong>{value??'—'}</strong></article>)}</section>:null}<p>{es?'Evidencia importada; no confirma identidad, sesión MTP ni recuperación.':'Imported evidence; does not verify identity, MTP session or recovery.'}</p></div>;
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MooBeePhoneStudio",
+  "version": "0.50.0",
+  "identifier": "com.moobee.phonestudio",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "MooBeePhoneStudio",
+        "width": 1000,
+        "height": 720,
+        "label": "main"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
+      "capabilities": [
+        {
+          "identifier": "local-diagnostics",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "allow-host-platform",
+            "allow-usb-count",
+            "allow-usb-inventory",
+            "allow-usb-interface-inventory",
+            "allow-android-service",
+            "allow-cancel-android-service"
+          ],
+          "local": true
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

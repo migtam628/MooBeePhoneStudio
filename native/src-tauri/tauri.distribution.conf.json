@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "active": true,
+    "resources": {"runtime/worker/": "runtime/worker/"},
+    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
+  }
+}
