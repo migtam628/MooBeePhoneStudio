@@ -123,3 +123,10 @@ All new physical items are NOT TESTED until technician evidence is returned. No 
 - [ ] Compare independently obtained OEM reference fields and SHA-256 with locally inspected firmware; mismatching model, region or digest must stop the assessment. Missing values must not be interpreted as compatibility. Changing reference fields clears documentary attestations. No flashing or device change.
 - [ ] With owner consent, prepare a synthetic official-support handoff, check no serial, credentials, OTP or documents are recorded, and confirm revocation clears the display. A prepared record does not mean a support request was submitted or recovery completed.
 - [ ] Verify both interfaces in English and Spanish on installed candidate. All physical items remain NOT TESTED pending technician evidence.
+
+## v0.50.0 increment C
+
+- [ ] Use a benign public sample file on a normally unlocked owner-authorized phone. Transfer it through the normal supported file browser, select local original and copy in the servicing workspace, and compare. Verify identical, different-size and different-content examples; cancellation and authorization revocation clear results. This checks selected local bytes, not the transfer protocol or file origin.
+- [ ] Select an owner-approved nonsensitive PNG screenshot, compare reported IHDR dimensions with normal image viewer, and reject a corrupted header. Verify the UI does not claim decoding or device capture.
+- [ ] Confirm the existing APK review tools are accessible within the attested servicing workspace and are cleared on revocation. No installation, screen capture or device write is performed by these additions.
+- [ ] Repeat on installed macOS, Windows and Linux candidates in both languages. NOT TESTED until technician evidence is returned.
